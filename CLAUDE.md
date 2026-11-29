@@ -214,6 +214,7 @@ A protest argues what the home was worth on the assessor's appraisal date, from 
   Restart=on-failure
   [Install]
   WantedBy=default.target
+- **Remounts start from the newest data:** `useFinanceData` starts from `store.latestData` (the newest data the store saved or loaded), not `initialData`. The app runs as a dev server, so a code change hot-reloads into open windows, and React remounts the app when the hook's code changes: starting from the page-load copy, the window's next change saved that old copy on top of the newest version with no conflict (that happened once, losing other windows' changes).
   ```
   `--strictPort` makes it fail rather than move to another port that `tailscale serve` wouldn't follow. Stop it before running `npm run dev` by hand.
 

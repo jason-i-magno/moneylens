@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createSaver } from './storage';
+import { createSaver, openStorage } from './storage';
 
 // A fake server: each save waits until the test answers it
 function fakeServer() {
@@ -90,5 +90,43 @@ describe('saving to the server', () => {
     saver.setRev(7);
     saver.save({ n: 3 });
     expect(server.calls[1].body).toEqual({ baseRev: 7, data: { n: 3 } });
+  });
+});
+
+describe('the newest data a store has', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // A remount (React Fast Refresh) starts from latestData: it must follow saves and other windows' changes, or a
+  // remounted window would save the copy from when the page opened on top of newer versions
+  it('starts with what it loaded, then follows saves here and changes loaded from other windows', async () => {
+    const handlers = {};
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    vi.stubGlobal('window', { addEventListener: (type, fn) => { handlers[type] = fn; }, removeEventListener: () => {} });
+    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} });
+    const doc = (ids) => ({ version: 3, transactions: ids.map((id) => ({ id, name: id, amount: 1, date: '2026-01-01', category: 'other' })) });
+    let rev = 1;
+    vi.stubGlobal('fetch', async (url, { body }) => {
+      const action = url.split('/').pop();
+      const req = JSON.parse(body);
+      let out;
+      if (action === 'save') out = { rev: ++rev, savedAt: 'now' };
+      else if (req.since === undefined) out = { rev, data: doc(['a']) };
+      else out = { rev: ++rev, savedAt: 'now', data: doc(['a', 'b']) }; // another window saved meanwhile
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => out };
+    });
+
+    const store = await openStorage();
+    expect(store.mode).toBe('server');
+    expect(store.latestData).toBe(store.initialData);
+
+    const edited = { ...store.initialData, budgets: { dining: 100 } };
+    await store.save(edited);
+    expect(store.latestData).toBe(edited);
+
+    const unsubscribe = store.subscribe(() => {});
+    handlers.focus();
+    await vi.waitFor(() => expect(store.latestData.transactions.map((t) => t.id)).toEqual(['a', 'b']));
+    expect(store.initialData.transactions.map((t) => t.id)).toEqual(['a']);
+    unsubscribe();
   });
 });

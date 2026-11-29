@@ -9,9 +9,12 @@ const CONFLICT_NOTICE = 'This was changed in another window, so the latest is sh
 
 // store: from openStorage (src/utils/storage.js): this browser's storage or MoneyLens's server
 export function useFinanceData(store) {
-  const [data, setData] = useState(store.initialData);
+  // The newest data the store has, not store.initialData: when this remounts (React Fast Refresh after a code
+  // change, since the app runs as a dev server), the copy from when the page opened can be days old, while the
+  // store saves on top of its newest version, so the next change would write that old copy over newer saves
+  const [data, setData] = useState(() => store.latestData);
   // What the store already has, so data that came from it isn't sent back
-  const stored = useRef(store.initialData);
+  const stored = useRef(data);
   const [saveState, setSaveState] = useState(store.state || { status: 'saved' });
   const [notice, setNotice] = useState(null);
 

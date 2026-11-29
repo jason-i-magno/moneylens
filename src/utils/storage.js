@@ -3,8 +3,9 @@
 // shared by every browser. Without the server (a static host), or until this browser's data is moved
 // there, the data stays in this browser's localStorage.
 //
-// Both kinds of store have the same shape: { mode, initialData, save(data, note), subscribe(fn),
-// onState(fn), hasUnsaved() }, plus extras per mode (see below).
+// Both kinds of store have the same shape: { mode, initialData, latestData, save(data, note), subscribe(fn),
+// onState(fn), hasUnsaved() }, plus extras per mode (see below). latestData is the newest data the store has
+// (saved here or loaded from another window): what the app starts from, also when it remounts.
 import { createDefaultData, migrateData } from './migrate';
 
 const STORAGE_KEY = 'moneylens-data';
@@ -34,7 +35,8 @@ const writeLocal = (key, value) => {
   }
 };
 
-// The latest data handed to the store, for the crash screen's "Download Backup"
+// The latest data handed to the store or loaded by it: what a remount starts from (latestData), and the crash
+// screen's "Download Backup"
 let current = null;
 export const backupJson = () => (current ? JSON.stringify(current, null, 2) : readLocal(STORAGE_KEY) || '{}');
 
@@ -176,6 +178,9 @@ function createLocalStore(raw, serverAvailable) {
     mode: 'local',
     serverAvailable,
     initialData,
+    get latestData() {
+      return current;
+    },
     save(data) {
       current = data;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); // a full storage throws, as it always has
@@ -252,6 +257,9 @@ function createServerStore(remote) {
   return {
     mode: 'server',
     initialData,
+    get latestData() {
+      return current;
+    },
     get state() {
       return state;
     },
