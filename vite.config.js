@@ -7,6 +7,7 @@ import { reviewApiPlugin } from './server/reviewApi.js'
 import { appealApiPlugin } from './server/appealApi.js'
 import { policiesApiPlugin } from './server/policiesApi.js'
 import { taxesApiPlugin } from './server/taxesApi.js'
+import { vaultApiPlugin } from './server/vaultApi.js'
 import { parseHostList } from './server/http.js'
 
 export default defineConfig(({ mode }) => {
@@ -17,7 +18,7 @@ export default defineConfig(({ mode }) => {
   const allowedHosts = extraHosts.length ? extraHosts : undefined
 
   return {
-    plugins: [react(), ...(mode === 'test' ? [] : [plaidApiPlugin(env), dataApiPlugin(env), receiptsApiPlugin(env), reviewApiPlugin(env), appealApiPlugin(env), policiesApiPlugin(env), taxesApiPlugin(env)])],
+    plugins: [react(), ...(mode === 'test' ? [] : [plaidApiPlugin(env), dataApiPlugin(env), receiptsApiPlugin(env), reviewApiPlugin(env), appealApiPlugin(env), policiesApiPlugin(env), taxesApiPlugin(env), vaultApiPlugin(env)])],
     server: { allowedHosts },
     preview: { allowedHosts },
     test: {

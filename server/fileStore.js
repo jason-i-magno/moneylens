@@ -59,6 +59,17 @@ export function fileContent(file) {
 
 const cleanName = (name, fallback) => (typeof name === 'string' && name.trim() ? name.trim().slice(0, 200) : fallback);
 
+// A photo's or PDF's bytes from an upload's { mime, data (base64) }, after checking the type, the size and that the
+// bytes are what the type says; `plural` names what's uploaded in the messages ("Receipts")
+export function checkedBytes({ mime, data }, plural) {
+  if (!FILE_TYPES.includes(mime)) throw new ApiError('UNSUPPORTED_TYPE', `${plural} can be JPEG, PNG, WebP or GIF photos, or PDFs.`, 415);
+  if (typeof data !== 'string' || !data) throw new ApiError('BAD_REQUEST', 'data (base64) is required.');
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.length > MAX_FILE_BYTES) throw new ApiError('TOO_LARGE', `${plural} can be up to 15 MB.`, 413);
+  if (!SIGNATURES[mime](bytes)) throw new ApiError('UNSUPPORTED_TYPE', `That file isn't a ${mime.split('/')[1].toUpperCase()}.`, 415);
+  return bytes;
+}
+
 // The upload, file and delete actions of an API over `store`, and `fileOf` for its other actions. `plural` and
 // `singular` name what's stored in the messages ("Receipts", "receipt").
 export function fileActions(store, { plural, singular }) {
@@ -71,12 +82,7 @@ export function fileActions(store, { plural, singular }) {
     fileOf,
     actions: {
       upload({ name, mime, data }) {
-        if (!FILE_TYPES.includes(mime)) throw new ApiError('UNSUPPORTED_TYPE', `${plural} can be JPEG, PNG, WebP or GIF photos, or PDFs.`, 415);
-        if (typeof data !== 'string' || !data) throw new ApiError('BAD_REQUEST', 'data (base64) is required.');
-        const bytes = Buffer.from(data, 'base64');
-        if (bytes.length > MAX_FILE_BYTES) throw new ApiError('TOO_LARGE', `${plural} can be up to 15 MB.`, 413);
-        if (!SIGNATURES[mime](bytes)) throw new ApiError('UNSUPPORTED_TYPE', `That file isn't a ${mime.split('/')[1].toUpperCase()}.`, 415);
-        return { fileId: store.add(cleanName(name, singular), mime, bytes) };
+        return { fileId: store.add(cleanName(name, singular), mime, checkedBytes({ mime, data }, plural)) };
       },
       file({ fileId }) {
         const file = fileOf(fileId);

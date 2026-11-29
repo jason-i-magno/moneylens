@@ -388,6 +388,33 @@ export function useFinanceData(store) {
     update((d) => ({ ...d, taxes: { ...d.taxes, explanations: { ...d.taxes?.explanations, [year]: explanation } } }));
   }, [update]);
 
+  // Document vault (data.vault: the passphrase-wrapped key's header and each document's file id and encrypted
+  // description; absent until created). Everything readable is encrypted in the browser first.
+  const createVaultData = useCallback((header) => {
+    update((d) => ({ ...d, vault: { ...header, documents: [] } }));
+  }, [update]);
+
+  const setVaultHeader = useCallback((header) => {
+    update((d) => ({ ...d, vault: { ...d.vault, ...header } }));
+  }, [update]);
+
+  const addVaultDocument = useCallback((entry) => {
+    const newEntry = { ...entry, id: makeId('vdoc'), addedAt: new Date().toISOString() };
+    update((d) => ({ ...d, vault: { ...d.vault, documents: [...(d.vault?.documents || []), newEntry] } }));
+  }, [update]);
+
+  const updateVaultDocument = useCallback((id, sealed) => {
+    update((d) => ({ ...d, vault: { ...d.vault, documents: (d.vault?.documents || []).map((e) => (e.id === id ? { ...e, sealed } : e)) } }));
+  }, [update]);
+
+  const deleteVaultDocument = useCallback((id) => {
+    update((d) => ({ ...d, vault: { ...d.vault, documents: (d.vault?.documents || []).filter((e) => e.id !== id) } }));
+  }, [update]);
+
+  const deleteVaultData = useCallback(() => {
+    update((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'vault')));
+  }, [update]);
+
   // Bank Sync (Plaid). Items hold each connection's account mapping and sync cursor;
   // the access tokens stay on the local server.
   const savePlaidItem = useCallback((item) => {
@@ -499,6 +526,12 @@ export function useFinanceData(store) {
     updateTaxDocument,
     deleteTaxDocument,
     setTaxExplanation,
+    createVaultData,
+    setVaultHeader,
+    addVaultDocument,
+    updateVaultDocument,
+    deleteVaultDocument,
+    deleteVaultData,
     savePlaidItem,
     applyPlaidSync,
     setPlaidItemError,

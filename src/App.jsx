@@ -18,6 +18,7 @@ const PropertyTax = lazy(() => import('./pages/PropertyTax'));
 const HsaReceipts = lazy(() => import('./pages/HsaReceipts'));
 const Policies = lazy(() => import('./pages/Policies'));
 const Taxes = lazy(() => import('./pages/Taxes'));
+const Vault = lazy(() => import('./pages/Vault'));
 const Import = lazy(() => import('./pages/Import'));
 const BankSync = lazy(() => import('./pages/BankSync'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -128,6 +129,20 @@ export default function App({ store }) {
               updateTaxDocument={finance.updateTaxDocument}
               deleteTaxDocument={finance.deleteTaxDocument}
               setTaxExplanation={finance.setTaxExplanation}
+            />
+          }
+        />
+        <Route
+          path="/vault"
+          element={
+            <Vault
+              data={data}
+              createVaultData={finance.createVaultData}
+              setVaultHeader={finance.setVaultHeader}
+              addVaultDocument={finance.addVaultDocument}
+              updateVaultDocument={finance.updateVaultDocument}
+              deleteVaultDocument={finance.deleteVaultDocument}
+              deleteVaultData={finance.deleteVaultData}
             />
           }
         />

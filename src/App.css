@@ -388,6 +388,13 @@ iframe.receipt-viewer { height: 75vh; background: #fff; }
 .tax-event { font-size: 0.875rem; line-height: 1.5; margin-top: 2px; }
 .taxes-page .check-item { grid-template-columns: 58px minmax(0, 1fr); }
 
+/* === Vault === */
+.vault-ask { display: flex; gap: 8px; }
+.vault-ask input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: var(--radius-sm); font-size: 0.9rem; font-family: inherit; }
+.vault-ask input:focus { outline: none; border-color: var(--accent-coral); }
+.vault-id-badge { margin-left: 8px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; padding: 2px 6px; border-radius: 999px; color: var(--accent-purple); background: color-mix(in srgb, var(--accent-purple) 15%, transparent); vertical-align: middle; }
+.vault-page .check-item { grid-template-columns: 64px minmax(0, 1fr); }
+
 /* === Monthly Review (and the list rows other pages share) === */
 .review-summary { border: 1px solid color-mix(in srgb, var(--accent-purple) 25%, transparent); }
 .review-headline { font-size: 1.1rem; font-weight: 600; margin-bottom: 8px; }
