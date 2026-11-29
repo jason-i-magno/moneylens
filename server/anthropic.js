@@ -33,15 +33,16 @@ export async function asApiError(err) {
   return err;
 }
 
-// One structured-output request: low effort, and if the model declines, the API retries on a fallback model
-// inside the same request. Returns the parsed object, or throws REFUSED / UNREADABLE with `fallbackHint`.
-export async function parseWithClaude(client, { system, content, format, fallbackHint }) {
+// One structured-output request: low effort unless `effort` says otherwise, and if the model declines, the API
+// retries on a fallback model inside the same request. Returns the parsed object, or throws REFUSED / UNREADABLE
+// with `fallbackHint`.
+export async function parseWithClaude(client, { system, content, format, fallbackHint, effort = 'low' }) {
   const response = await client.beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    output_config: { effort: 'low', format },
+    output_config: { effort, format },
     system,
     messages: [{ role: 'user', content }],
   });

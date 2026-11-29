@@ -336,6 +336,29 @@ export function useFinanceData(store) {
     update((d) => ({ ...d, hsa: { ...d.hsa, receipts: (d.hsa?.receipts || []).filter((r) => r.id !== id) } }));
   }, [update]);
 
+  // Insurance policies (data.policies: items, plus the coverage review and the household notes; absent until used)
+  const addPolicy = useCallback((policy) => {
+    const newPolicy = { ...policy, id: makeId('pol'), createdAt: new Date().toISOString() };
+    update((d) => ({ ...d, policies: { ...d.policies, items: [...(d.policies?.items || []), newPolicy] } }));
+    return newPolicy.id;
+  }, [update]);
+
+  const updatePolicy = useCallback((id, changes) => {
+    update((d) => ({
+      ...d,
+      policies: { ...d.policies, items: (d.policies?.items || []).map((p) => (p.id === id ? { ...p, ...changes } : p)) },
+    }));
+  }, [update]);
+
+  const deletePolicy = useCallback((id) => {
+    update((d) => ({ ...d, policies: { ...d.policies, items: (d.policies?.items || []).filter((p) => p.id !== id) } }));
+  }, [update]);
+
+  // The review and notes kept beside the policies
+  const updatePolicies = useCallback((changes) => {
+    update((d) => ({ ...d, policies: { items: [], ...d.policies, ...changes } }));
+  }, [update]);
+
   // Bank Sync (Plaid). Items hold each connection's account mapping and sync cursor;
   // the access tokens stay on the local server.
   const savePlaidItem = useCallback((item) => {
@@ -437,6 +460,10 @@ export function useFinanceData(store) {
     addReceipt,
     updateReceipt,
     deleteReceipt,
+    addPolicy,
+    updatePolicy,
+    deletePolicy,
+    updatePolicies,
     savePlaidItem,
     applyPlaidSync,
     setPlaidItemError,

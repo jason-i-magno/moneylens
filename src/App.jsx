@@ -16,6 +16,7 @@ const Mortgage = lazy(() => import('./pages/Mortgage'));
 const NetWorth = lazy(() => import('./pages/NetWorth'));
 const PropertyTax = lazy(() => import('./pages/PropertyTax'));
 const HsaReceipts = lazy(() => import('./pages/HsaReceipts'));
+const Policies = lazy(() => import('./pages/Policies'));
 const Import = lazy(() => import('./pages/Import'));
 const BankSync = lazy(() => import('./pages/BankSync'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -100,6 +101,18 @@ export default function App({ store }) {
               addReceipt={finance.addReceipt}
               updateReceipt={finance.updateReceipt}
               deleteReceipt={finance.deleteReceipt}
+            />
+          }
+        />
+        <Route
+          path="/policies"
+          element={
+            <Policies
+              data={data}
+              addPolicy={finance.addPolicy}
+              updatePolicy={finance.updatePolicy}
+              deletePolicy={finance.deletePolicy}
+              updatePolicies={finance.updatePolicies}
             />
           }
         />

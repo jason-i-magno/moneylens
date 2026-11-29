@@ -356,6 +356,21 @@ tr.charted .projection-chart-link { color: var(--accent-purple); font-weight: 60
 .receipt-viewer { display: block; width: 100%; max-height: 75vh; object-fit: contain; border: 0; border-radius: var(--radius-sm); }
 iframe.receipt-viewer { height: 75vh; background: #fff; }
 
+/* === Bills & Policies === */
+.bill-cadence { font-weight: 400; font-size: 0.8rem; }
+.bill-change { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.bill-change.up { color: var(--danger); background: color-mix(in srgb, var(--danger) 13%, transparent); }
+.bill-change.down { color: #7CE8A3; background: color-mix(in srgb, #7CE8A3 13%, transparent); }
+.bill-change.off { color: var(--text-muted); padding: 2px 0; }
+.check-list { display: flex; flex-direction: column; gap: 14px; }
+.check-item { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; align-items: start; }
+.check-kind { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 3px 0; text-align: center; border-radius: 999px; }
+.check-kind.gap { color: var(--danger); background: color-mix(in srgb, var(--danger) 13%, transparent); }
+.check-kind.check { color: #f59e0b; background: color-mix(in srgb, #f59e0b 13%, transparent); }
+.check-kind.save { color: #7CE8A3; background: color-mix(in srgb, #7CE8A3 13%, transparent); }
+.coverage-edit { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr) auto; gap: 8px; margin-bottom: 8px; }
+.message-text { min-height: 260px; }
+
 /* === Monthly Review (and the list rows other pages share) === */
 .review-summary { border: 1px solid color-mix(in srgb, var(--accent-purple) 25%, transparent); }
 .review-headline { font-size: 1.1rem; font-weight: 600; margin-bottom: 8px; }
@@ -455,4 +470,7 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
   .cal-total, .cal-income { display: block; font-size: 0.62rem; font-weight: 600; }
   .cal-income { color: #7CE8A3; }
   .receipt-actions { grid-column: 1 / -1; justify-content: flex-start; margin-left: -8px; }
+  .coverage-edit { grid-template-columns: minmax(0, 1fr) auto; }
+  .coverage-edit input { grid-column: 1; }
+  .coverage-edit button { grid-column: 2; grid-row: 1; }
 }

@@ -51,7 +51,7 @@ export function merchantKey(name) {
 }
 
 // Spending from `from` to `to` (dates, inclusive) grouped by merchantKey, each list oldest first
-function chargesByMerchant(transactions, from, to) {
+export function chargesByMerchant(transactions, from, to) {
   const map = new Map();
   for (const tx of transactions) {
     if (!tx.date || tx.date < from || tx.date > to || !isSpending(tx)) continue;

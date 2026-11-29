@@ -20,9 +20,12 @@ export function fileToBase64(file) {
   });
 }
 
-// A stored receipt file as an object URL for <img> or <iframe>; the caller revokes it
-export async function receiptFileUrl(fileId) {
-  const { mime, data } = await receiptsRequest('file', { fileId });
+// A file stored by a local API (`request`: its request function) as an object URL for <img> or <iframe>; the
+// caller revokes it
+export async function storedFileUrl(request, fileId) {
+  const { mime, data } = await request('file', { fileId });
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
   return { url: URL.createObjectURL(new Blob([bytes], { type: mime })), mime };
 }
+
+export const receiptFileUrl = (fileId) => storedFileUrl(receiptsRequest, fileId);

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-MoneyLens is a personal finance tracker web app — a local-first alternative to apps like Rocket Money. It tracks spending, income, subscriptions, budgets, a mortgage, and net worth without paid APIs. Transactions come in as **CSV files downloaded from the bank's website** or, optionally, through **Bank Sync** (Plaid's free Trial plan, via a small local server); balances and mortgage payments can also be read from **statement PDFs**. With an Anthropic API key, **Claude** can optionally read HSA receipts, write the monthly review's summary and write a property tax protest letter; without one, receipts are entered by hand, the review has no written summary and the protest gets a plain letter. App data stays on the user's own computer: in one SQLite database through the app's local server, shared by every browser that opens it there (see [Storage](#storage)), or in the browser itself.
+MoneyLens is a personal finance tracker web app — a local-first alternative to apps like Rocket Money. It tracks spending, income, subscriptions, budgets, a mortgage, and net worth without paid APIs. Transactions come in as **CSV files downloaded from the bank's website** or, optionally, through **Bank Sync** (Plaid's free Trial plan, via a small local server); balances and mortgage payments can also be read from **statement PDFs**. With an Anthropic API key, **Claude** can optionally read HSA receipts and insurance declarations pages, write the monthly review's summary, a property tax protest letter and messages to lower or cancel a bill, and review insurance coverage; without one, receipts and policies are entered by hand, the review has no written summary, and the protest and messages are plain. App data stays on the user's own computer: in one SQLite database through the app's local server, shared by every browser that opens it there (see [Storage](#storage)), or in the browser itself.
 
 Built-in support: CSV profiles for **US Bank checking, American Express, and Discover**; statement PDF parsers for **Lakeview/LoanCare**, **Rocket Mortgage** and **Valon/Carrington** (mortgage payments) and **US Bank** (account balances). Other banks work through manual column mapping or Bank Sync.
 
@@ -18,10 +18,10 @@ Built-in support: CSV profiles for **US Bank checking, American Express, and Dis
 - **Charts:** Recharts
 - **CSV parsing:** PapaParse
 - **PDF parsing:** pdfjs-dist (loaded on demand — only the Mortgage and Net Worth pages import it)
-- **Claude:** `@anthropic-ai/sdk` + `zod`, on the local server only (`server/anthropic.js`, used by the receipts, review and appeal APIs); browser code never imports them
+- **Claude:** `@anthropic-ai/sdk` + `zod`, on the local server only (`server/anthropic.js`, used by the receipts, review, appeal and policies APIs); browser code never imports them
 - **Tests:** Vitest (unit tests for `src/utils` and `server/`, run with `TZ=Etc/GMT+10` (UTC−10) so UTC-vs-local date bugs show up)
 - **Lint:** ESLint 9 flat config with `react-hooks` and `react-refresh`
-- **Backend:** none, except the local server: the Bank Sync API (`server/plaidApi.js`), the data API (`server/dataApi.js`), the receipts API (`server/receiptsApi.js`), the review API (`server/reviewApi.js`) and the appeal API (`server/appealApi.js`), Vite plugins that run inside `npm run dev` / `npm run preview`. Everything else is client-side and deploys as a static site (Vercel/Netlify); there Bank Sync just shows setup instructions, the HSA page and the review's summary say they need the server, and the data stays in the browser.
+- **Backend:** none, except the local server: the Bank Sync API (`server/plaidApi.js`), the data API (`server/dataApi.js`), the receipts API (`server/receiptsApi.js`), the review API (`server/reviewApi.js`), the appeal API (`server/appealApi.js`) and the policies API (`server/policiesApi.js`), Vite plugins that run inside `npm run dev` / `npm run preview`. Everything else is client-side and deploys as a static site (Vercel/Netlify); there Bank Sync just shows setup instructions, the HSA page, policy documents and the review's summary say they need the server, and the data stays in the browser.
 
 ## Commands
 
@@ -80,6 +80,7 @@ All rules live in `src/utils/transactions.js` — use these helpers, never re-im
 | `/property-tax` | Property Tax | A property's tax protest (below), opened from its card on the Mortgage page (`?property=`): the assessor's rules, the notice's value and the tax rate, the home's size, evidence about the home, comparable sales (CSV import or by hand), the value they support, the savings, the deadline, and a protest letter |
 | `/net-worth` | Net Worth | Accounts (assets/liabilities) with balance snapshots; live balances for accounts linked to a bank profile; mortgage loans and properties included automatically; US Bank statement PDF import; balance history CSV import per account; paycheck contributions for accounts that can't be linked (a 401(k)); a projection of net worth years ahead with adjustable assumptions |
 | `/hsa` | HSA Receipts | Receipts for medical expenses paid outside the HSA, to reimburse later (below): upload photos or PDFs, read by Claude when set up and checked before saving; link each to the payment that paid it; mark reimbursed; totals; health payments without a receipt |
+| `/policies` | Bills & Policies | Each recurring bill's yearly cost and price changes; insurance policies from declarations pages (read by Claude when set up); coverage checks and Claude's review; messages to ask for a lower price, cancel, or get a quote (below) |
 | `/import` | Import | CSV import wizard (below) |
 | `/bank-sync` | Bank Sync | Connect banks through Plaid, choose where each account syncs, sync, reconnect, disconnect (below) |
 | `/settings` | Settings | Delete saved bank profiles; edit category keywords; re-categorize imported and synced transactions; storage (move this browser's data to the server; earlier versions and restore); export/import JSON; reset |
@@ -145,10 +146,21 @@ Built-in profiles live in `src/constants/bankProfiles.js` (`BUILTIN_BANK_PROFILE
 
 Medical expenses paid outside the HSA can be reimbursed from it tax-free any time later, as long as the receipt is kept. Helpers in `src/utils/hsa.js` (pure, tested); browser calls in `src/utils/receiptsClient.js`.
 
-- **Files** (photos and PDFs) are in the `receipt_files` table of the same database file as the data (`MONEYLENS_DB`), through `/api/receipts/*` (`server/receiptsApi.js`: `status`, `upload`, `file`, `read`, `delete`; same request checks as the other APIs). Uploads must be JPEG, PNG, WebP, GIF or PDF (checked by their first bytes) and at most 15 MB. Each receipt's details are in `data.hsa.receipts` with its `fileId`. Files aren't in the JSON document, so exports, versions and restores don't include them: deleting a receipt deletes its file, and a restored older version can list a receipt whose file is gone (View then says so).
+- **Files** (photos and PDFs) are in the `receipt_files` table of the same database file as the data (`MONEYLENS_DB`), through `/api/receipts/*` (`server/receiptsApi.js`: `status`, `upload`, `file`, `read`, `delete`; same request checks as the other APIs). The store, the upload checks and the file actions are `server/fileStore.js`, shared with policy documents. Uploads must be JPEG, PNG, WebP, GIF or PDF (checked by their first bytes) and at most 15 MB. Each receipt's details are in `data.hsa.receipts` with its `fileId`. Files aren't in the JSON document, so exports, versions and restores don't include them: deleting a receipt deletes its file, and a restored older version can list a receipt whose file is gone (View then says so).
 - **Reading** needs `ANTHROPIC_API_KEY` in `.env.local` (never with a `VITE_` prefix) or an `ant auth login` profile; without one, `status` says how to set it up and details are entered by hand. The server sends the file to Claude (`claude-opus-5-5`, effort low, structured output with `betaZodOutputFormat`, server-side fallbacks if the model declines) and the page shows the fields to check before saving; a refusal or unreadable reply asks for the details by hand. Only `read` sends anything to Anthropic.
 - **Paid with** (`suggestPayments`): spending of the same amount to the cent, from 7 days before the service date to 6 months after (bills come later), not linked to another receipt; Health first, then the closest date. Without a service date, the last 2 years, newest first.
 - **Totals** (`receiptTotals`): can reimburse = not reimbursed and not marked ineligible; "not sure" counts there and is also shown separately. **Payments without a receipt** (`missingReceipts`): Health spending from the last 2 years with no receipt linked.
+
+## Bills & Policies (`/policies`)
+
+Helpers in `src/utils/policies.js` (pure, tested); browser calls in `src/utils/policiesClient.js`; the server in `server/policiesApi.js` (`/api/policies/*`: `status`, `upload`, `file`, `delete`, `read`, `review`, `message`).
+
+- **Recurring bills** (`recurringCosts`): the merchants `detectBills` finds for any of the 12 full months before today's, and `detectSparseBills` for the last 3, still charged lately (within a month after the next one was due), without mortgage payments and bills with a due date (`withoutPaymentsTo`). Looking over 12 windows gives chance purchases more chances to line up, so a merchant charged more than twice a month on average (`MAX_CHARGES_A_MONTH`) is left out, and so is a varying amount that isn't utilities, insurance, housing or a subscription (fuel, groceries). Each bill's monthly charge is its largest that month, like `detectBills`. Fixed price (the latest two equal): a year at the latest price, each change, and the change since the start of the window (an increase is 50¢ or more); varying: the average a year, the range, the same month a year before. Bills set up on the calendar and manual subscriptions no charge covers (premiums from a paycheck) are added at their set amounts. Most expensive a year first.
+- **Policies** (`data.policies.items`): one entry per term, from a declarations page (stored in the `policy_files` table) or by hand. `policySeries` groups renewals (same kind and carrier, a later term start, the same policy number when both have one); the latest of each is current (`currentPolicies`). `annualPremium` = the premium for the term × 12 / its months (`termMonths`, 12 when the dates aren't known).
+- **Reading** (`read`): Claude fills the fields to check before saving (effort low, structured output). Discounts and notes come before the coverage list in the schema: after it, they came back empty about one read in four. Policy numbers, names, addresses and VINs are left out; the policy number field is optional and never sent to Claude.
+- **Coverage checks** (`policyChecks`, no Claude): a term that ended, a renewal within `RENEWAL_SOON_DAYS` (60: compare quotes), a renewal `PREMIUM_CHANGE_SHARE` (5%) or more per year above the term before, a deductible above the cash in bank accounts, liability (the highest home/auto/renters limit plus umbrellas) below net worth (`balancesToday`, from the Net Worth history), and a home on the Mortgage page with no home policy. **Claude's review** (`review`, from `policyFacts`: the current policies with each coverage's premium for the term, the home, net worth and cash rounded, the insurance bills, the app's checks and the household notes in `data.policies.notes`) gives a summary and up to eight findings (gap, save, check), saved as `data.policies.review`.
+- **Messages** (`messageFacts` → `message`, or `messageTemplate` without Claude): to ask for a lower price, cancel, or (policies) ask for a quote, from what the bill or policy costs, how it changed and since when, and the person's notes; Claude adds lines for a phone call. Not stored: the person copies them.
+- Only `read`, `review` and `message` send anything to Anthropic: the document, or the facts above (merchant and insurer names included).
 
 ## Monthly Review (`/review`)
 
@@ -191,7 +203,7 @@ A protest argues what the home was worth on the assessor's appraisal date, from 
 - **No silent fallback.** Once the server has answered in a browser, `moneylens-server` is set in its localStorage, and from then on an unreachable server shows the start-up error instead of the browser's own (old or empty) data. When a browser starts using the server, its own copy moves to `moneylens-data-before-server` (Settings offers to download or delete it); it's never used again.
 - **Saves** (`createSaver`): the whole document, one save at a time, gzipped (`CompressionStream`), each on top of the version the last one made (`baseRev`). A newer change replaces one still waiting. A failed save is retried with backoff, with a "Not saved yet" banner and a warning on closing the page. If another window saved first, the server answers 409 `CONFLICT`: the window loads the latest version and drops its unsaved change (it can't be merged), with a notice. Windows load what others saved on focus, on coming back online, and every 60 s while visible (`load` with `since`, which answers `unchanged` when nothing is newer).
 - **Versions:** every save is a gzipped row in the `versions` table; the newest 100 and the last of each of the 60 latest (UTC) days are kept. Settings → Storage → Show Earlier Versions lists them (time, counts, note) and Restore saves an old one as a new version, so a restore can be undone too. Replacing everything (import, reset, restore, move) goes through `replaceData`, which waits for the save before the page reloads, and gives the version a note.
-- **Database file:** `~/.config/moneylens/moneylens.db` (`MONEYLENS_DB` overrides; it also holds HSA receipt files and the review's summaries), created 0600 next to the Bank Sync tokens: outside the repo, so it can't be committed or served. `node:sqlite` needs Node 22.13+ and prints an ExperimentalWarning; it's imported only when the server starts, never by `vite build`.
+- **Database file:** `~/.config/moneylens/moneylens.db` (`MONEYLENS_DB` overrides; it also holds HSA receipt files, policy documents and the review's summaries), created 0600 next to the Bank Sync tokens: outside the repo, so it can't be committed or served. `node:sqlite` needs Node 22.13+ and prints an ExperimentalWarning; it's imported only when the server starts, never by `vite build`.
 - **From another device (Tailscale):** `tailscale serve --bg --https=8443 http://localhost:5173` (needs sudo, or `tailscale set --operator=$USER` once) gives the app an HTTPS address only the tailnet reaches, and `MONEYLENS_ALLOWED_HOSTS` in `.env.local` names it, for Vite's `allowedHosts` and both APIs' host check. The tailnet name is the user's, so it goes only in `.env.local`. There's no login: anything that can reach the address can read and change everything.
 - **As a service:** a systemd user unit can keep the server running (`loginctl enable-linger` makes it start at boot):
   ```ini
@@ -354,6 +366,11 @@ One JSON document, the same wherever it's stored (a version in the server's data
   "hsa": {
     "receipts": [{ "id": "rcpt_…", "provider": "", "serviceDate": "YYYY-MM-DD | empty", "amount": 0, "patient": "", "category": "doctor | dental | vision | pharmacy | hospital | lab | therapy | equipment | other", "description": "", "eligible": "yes | unsure | no", "notes": "", "transactionId": "optional", "fileId": "optional", "fileName": "", "mime": "", "readBy": "optional, the model that read it", "reimbursedAt": "optional YYYY-MM-DD", "reimbursedAmount": 0, "createdAt": "" }]
   },
+  "policies": {
+    "items": [{ "id": "pol_…", "kind": "home | auto | renters | umbrella | life | disability | health | other", "carrier": "", "policyNumber": "optional", "termStart": "YYYY-MM-DD | empty", "termEnd": "YYYY-MM-DD | empty", "premium": 0, "covers": "", "liabilityLimit": 0, "dwellingLimit": 0, "deductible": 0, "coverages": [{ "name": "", "limit": "", "deductible": "", "premium": 0 }], "discounts": [""], "notes": "", "fileId": "optional", "fileName": "", "mime": "", "readBy": "optional", "createdAt": "" }],
+    "notes": "optional: the household, for Claude's review",
+    "review": { "summary": "", "findings": [{ "kind": "gap | save | check", "title": "", "detail": "", "policy": "" }], "by": "", "at": "YYYY-MM-DD" }
+  },
   "bills": [{ "id": "bill_…", "name": "", "amount": 0, "day": 20, "category": "utilities", "keywords": ["optional"], "varies": "optional true", "since": "YYYY-MM, optional", "createdAt": "" }],
   "plaid": {
     "items": [{
@@ -367,7 +384,7 @@ One JSON document, the same wherever it's stored (a version in the server's data
 
 - `type` exists only on imported and synced transactions; `isSubscription` is set on import (and by re-categorize).
 - `importedFrom` is the profile ID of the file the row came from, `"manual"` for an unsaved manual mapping, or a Bank Sync account's `target`.
-- `merchantName` and `plaidCategory` are present only when Plaid supplied them; `pairedTransfer: true` only on matched Bank Sync transfers; `transferAccountId` only on transfers linked to a Net Worth account; an account's `paycheckKeywords` and `paycheckContribution` only on assets that follow paychecks; `netWorth.projection` only once a projection setting is changed, and each of its keys only when set (otherwise the default or the figure worked out from the data); a mortgage payment's `activity` only when its statement listed dated payments; a loan's `pastServicers` only after a servicing transfer; a property's `tax` only once its Property Tax page is used (`{ appraisalDate, salesFrom, salesTo, deadline, years, trend, parcel, noticeValue, requested, lastTax, lastTaxValue, rate, sqft, beds, baths, yearBuilt, comps: [{ id, address, saleDate, price, sqft, beds, baths, yearBuilt, include }], evidence: [{ id, kind: 'appraisal' | 'sale', date, value, notes }], letter, reason, letterBy, letterAt }`, each key only when set); `bills` only once a bill is set up on the calendar (a bill's `keywords`, `varies` and `since` only when set); `hsa` only once a receipt is added (a receipt's `transactionId`, file fields, `readBy` and `reimbursed*` only when set); `categorySetByUser: true` only on categories the user chose (see Auto-Categorization). Optional fields whose absence is the right default for old data need no migration.
+- `merchantName` and `plaidCategory` are present only when Plaid supplied them; `pairedTransfer: true` only on matched Bank Sync transfers; `transferAccountId` only on transfers linked to a Net Worth account; an account's `paycheckKeywords` and `paycheckContribution` only on assets that follow paychecks; `netWorth.projection` only once a projection setting is changed, and each of its keys only when set (otherwise the default or the figure worked out from the data); a mortgage payment's `activity` only when its statement listed dated payments; a loan's `pastServicers` only after a servicing transfer; a property's `tax` only once its Property Tax page is used (`{ appraisalDate, salesFrom, salesTo, deadline, years, trend, parcel, noticeValue, requested, lastTax, lastTaxValue, rate, sqft, beds, baths, yearBuilt, comps: [{ id, address, saleDate, price, sqft, beds, baths, yearBuilt, include }], evidence: [{ id, kind: 'appraisal' | 'sale', date, value, notes }], letter, reason, letterBy, letterAt }`, each key only when set); `bills` only once a bill is set up on the calendar (a bill's `keywords`, `varies` and `since` only when set); `hsa` only once a receipt is added (a receipt's `transactionId`, file fields, `readBy` and `reimbursed*` only when set); `policies` only once a policy is added or notes are written (a policy's `policyNumber`, file fields and `readBy` only when set, `notes` and `review` only once written); `categorySetByUser: true` only on categories the user chose (see Auto-Categorization). Optional fields whose absence is the right default for old data need no migration.
 
 ### Schema versions and migration
 
@@ -375,7 +392,7 @@ One JSON document, the same wherever it's stored (a version in the server's data
 
 ### ID generation
 
-Always use `makeId(prefix)` from `src/utils/ids.js` (`tx_`, `sub_`, `prop_`, `loan_`, `mpay_`, `acct_`, `snap_`, `chg_`, `rcpt_`, `comp_`, `evid_`, `bill_`). It returns `prefix_<Date.now()>` and appends `_N` when called more than once in the same millisecond. Batch operations use one `makeId` plus an index (`tx_1711234567890_0`, `_1`, …). Never build IDs from raw `Date.now()` in a loop — that produced duplicate IDs (and deleting one record deleted all of them). Call `makeId` outside `setState` updaters (see `applyPlaidSync`): React may run an updater twice.
+Always use `makeId(prefix)` from `src/utils/ids.js` (`tx_`, `sub_`, `prop_`, `loan_`, `mpay_`, `acct_`, `snap_`, `chg_`, `rcpt_`, `comp_`, `evid_`, `bill_`, `pol_`). It returns `prefix_<Date.now()>` and appends `_N` when called more than once in the same millisecond. Batch operations use one `makeId` plus an index (`tx_1711234567890_0`, `_1`, …). Never build IDs from raw `Date.now()` in a loop — that produced duplicate IDs (and deleting one record deleted all of them). Call `makeId` outside `setState` updaters (see `applyPlaidSync`): React may run an updater twice.
 
 ## Project Structure
 
@@ -392,10 +409,12 @@ moneylens/
 │   ├── http.js                    # Request checks (host, origin, JSON POST) and JSON/gzip helpers for both APIs
 │   ├── plaidApi.js                # Bank Sync API: Plaid calls, token store, Vite plugin
 │   ├── dataApi.js                 # Data API: the SQLite store (versions, conflicts), Vite plugin
-│   ├── anthropic.js               # Claude client, its errors, one structured-output request (receipts and review APIs)
+│   ├── anthropic.js               # Claude client, its errors, one structured-output request (receipts, review, appeal and policies APIs)
+│   ├── fileStore.js               # Uploaded files in a table of the database: checks and actions (receipts, policy documents)
 │   ├── receiptsApi.js             # HSA receipts API: files in the database, reading with Claude, Vite plugin
 │   ├── reviewApi.js               # Monthly review API: summaries by Claude, ntfy notification, Vite plugin
 │   ├── appealApi.js               # Property tax protest letter by Claude, Vite plugin
+│   ├── policiesApi.js             # Bills & Policies API: policy documents, reading them, coverage review and messages by Claude, Vite plugin
 │   └── *.test.js
 └── src/
     ├── main.jsx                   # Opens the storage, then ErrorBoundary + BrowserRouter + App
@@ -421,7 +440,9 @@ moneylens/
     │   ├── plaidSync.js           # Bank Sync: default targets, applySyncResult, removePlaidItem
     │   ├── plaidClient.js         # Browser calls to /api/plaid and the Plaid Link loader
     │   ├── hsa.js                 # HSA receipts: totals, payment suggestions, payments without a receipt
-    │   ├── receiptsClient.js      # Browser calls to /api/receipts
+    │   ├── receiptsClient.js      # Browser calls to /api/receipts, file upload and viewing helpers
+    │   ├── policies.js            # Bills & Policies: recurring bills over the year, policy terms, coverage checks, facts and plain messages
+    │   ├── policiesClient.js      # Browser calls to /api/policies
     │   ├── review.js              # Monthly review: totals, merchant matching, price increases, unusual and new recurring charges, recurring bills
     │   ├── billCalendar.js        # Bills calendar: each month's bills (charged, expected, late), totals, weeks
     │   ├── reviewClient.js        # Browser calls to /api/review
@@ -461,7 +482,7 @@ moneylens/
     │   └── ImportPreviewTable.jsx
     └── pages/
         ├── Dashboard.jsx  Review.jsx  Subscriptions.jsx  BillsCalendar.jsx  Spending.jsx  Income.jsx  Trends.jsx
-        ├── Budgets.jsx    Mortgage.jsx       PropertyTax.jsx  NetWorth.jsx  HsaReceipts.jsx  Import.jsx  BankSync.jsx  Settings.jsx
+        ├── Budgets.jsx    Mortgage.jsx       PropertyTax.jsx  NetWorth.jsx  HsaReceipts.jsx  Policies.jsx  Import.jsx  BankSync.jsx  Settings.jsx
 ```
 
 ## Coding Conventions
@@ -501,6 +522,7 @@ Not built yet (build only when asked):
 - Property tax: comparables are compared by price per square foot only (no adjustments for lot, basement, garage or condition), and the protest is filed by the owner (no filing from the app)
 - Bills calendar: bills charged monthly or every two or three months (and quarterly or yearly manual subscriptions); weekly or every-two-weeks charges aren't found, nor yearly ones that aren't manual subscriptions; paychecks are one employer's (a second job or other income isn't shown), and raises show only once paid
 - Monthly review: notifications only through ntfy (no email); merchant matching works from descriptions, so a merchant whose descriptions change can look new, and yearly charges aren't expected unless they're manual subscriptions
+- Bills & Policies: yearly bills are found only as policies or manual subscriptions (charges once a year aren't detected), a merchant whose bank description changed shows only under its newest name, the review isn't advice from a licensed agent, and policy documents aren't in exports
 - HSA receipts: no HSA opening date (expenses from before it aren't eligible; the list of payments without a receipt just looks back 2 years), no adding receipts by email, and the files aren't in exports
 - Bank Sync uses only Plaid's Transactions product: no Liabilities (mortgage details still come from statement PDFs) or Investments (brokerages may not appear in Link), no webhooks, no on-demand `/transactions/refresh`
 
