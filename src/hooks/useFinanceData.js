@@ -362,6 +362,32 @@ export function useFinanceData(store) {
     update((d) => ({ ...d, policies: { items: [], ...d.policies, ...changes } }));
   }, [update]);
 
+  // Taxes (data.taxes: profile, documents, per-year inputs and explanations; absent until used)
+  const updateTaxProfile = useCallback((changes) => {
+    update((d) => ({ ...d, taxes: { ...d.taxes, profile: { ...d.taxes?.profile, ...changes } } }));
+  }, [update]);
+
+  const updateTaxYear = useCallback((year, changes) => {
+    update((d) => ({ ...d, taxes: { ...d.taxes, years: { ...d.taxes?.years, [year]: { ...d.taxes?.years?.[year], ...changes } } } }));
+  }, [update]);
+
+  const addTaxDocument = useCallback((doc) => {
+    const newDoc = { ...doc, id: makeId('taxdoc'), createdAt: new Date().toISOString() };
+    update((d) => ({ ...d, taxes: { ...d.taxes, documents: [...(d.taxes?.documents || []), newDoc] } }));
+  }, [update]);
+
+  const updateTaxDocument = useCallback((id, changes) => {
+    update((d) => ({ ...d, taxes: { ...d.taxes, documents: (d.taxes?.documents || []).map((x) => (x.id === id ? { ...x, ...changes } : x)) } }));
+  }, [update]);
+
+  const deleteTaxDocument = useCallback((id) => {
+    update((d) => ({ ...d, taxes: { ...d.taxes, documents: (d.taxes?.documents || []).filter((x) => x.id !== id) } }));
+  }, [update]);
+
+  const setTaxExplanation = useCallback((year, explanation) => {
+    update((d) => ({ ...d, taxes: { ...d.taxes, explanations: { ...d.taxes?.explanations, [year]: explanation } } }));
+  }, [update]);
+
   // Bank Sync (Plaid). Items hold each connection's account mapping and sync cursor;
   // the access tokens stay on the local server.
   const savePlaidItem = useCallback((item) => {
@@ -467,6 +493,12 @@ export function useFinanceData(store) {
     updatePolicy,
     deletePolicy,
     updatePolicies,
+    updateTaxProfile,
+    updateTaxYear,
+    addTaxDocument,
+    updateTaxDocument,
+    deleteTaxDocument,
+    setTaxExplanation,
     savePlaidItem,
     applyPlaidSync,
     setPlaidItemError,

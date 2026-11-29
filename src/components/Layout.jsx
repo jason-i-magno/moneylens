@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { to: '/net-worth', label: 'Net Worth' },
   { to: '/hsa', label: 'HSA' },
   { to: '/policies', label: 'Bills & Policies' },
+  { to: '/taxes', label: 'Taxes' },
   { to: '/import', label: 'Import' },
   { to: '/bank-sync', label: 'Bank Sync' },
   { to: '/settings', label: 'Settings' },

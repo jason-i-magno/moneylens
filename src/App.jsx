@@ -17,6 +17,7 @@ const NetWorth = lazy(() => import('./pages/NetWorth'));
 const PropertyTax = lazy(() => import('./pages/PropertyTax'));
 const HsaReceipts = lazy(() => import('./pages/HsaReceipts'));
 const Policies = lazy(() => import('./pages/Policies'));
+const Taxes = lazy(() => import('./pages/Taxes'));
 const Import = lazy(() => import('./pages/Import'));
 const BankSync = lazy(() => import('./pages/BankSync'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -113,6 +114,20 @@ export default function App({ store }) {
               updatePolicy={finance.updatePolicy}
               deletePolicy={finance.deletePolicy}
               updatePolicies={finance.updatePolicies}
+            />
+          }
+        />
+        <Route
+          path="/taxes"
+          element={
+            <Taxes
+              data={data}
+              updateTaxProfile={finance.updateTaxProfile}
+              updateTaxYear={finance.updateTaxYear}
+              addTaxDocument={finance.addTaxDocument}
+              updateTaxDocument={finance.updateTaxDocument}
+              deleteTaxDocument={finance.deleteTaxDocument}
+              setTaxExplanation={finance.setTaxExplanation}
             />
           }
         />
