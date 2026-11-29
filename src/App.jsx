@@ -19,6 +19,7 @@ const HsaReceipts = lazy(() => import('./pages/HsaReceipts'));
 const Policies = lazy(() => import('./pages/Policies'));
 const Taxes = lazy(() => import('./pages/Taxes'));
 const Vault = lazy(() => import('./pages/Vault'));
+const MarketPay = lazy(() => import('./pages/MarketPay'));
 const Import = lazy(() => import('./pages/Import'));
 const BankSync = lazy(() => import('./pages/BankSync'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -143,6 +144,19 @@ export default function App({ store }) {
               updateVaultDocument={finance.updateVaultDocument}
               deleteVaultDocument={finance.deleteVaultDocument}
               deleteVaultData={finance.deleteVaultData}
+            />
+          }
+        />
+        <Route
+          path="/pay"
+          element={
+            <MarketPay
+              data={data}
+              updatePay={finance.updatePay}
+              updatePayCurrent={finance.updatePayCurrent}
+              addPosting={finance.addPosting}
+              updatePosting={finance.updatePosting}
+              deletePosting={finance.deletePosting}
             />
           }
         />

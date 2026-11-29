@@ -415,6 +415,28 @@ export function useFinanceData(store) {
     update((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'vault')));
   }, [update]);
 
+  // Market pay (data.pay: the user's role, their career ladder, job postings, talking points; absent until used)
+  const updatePay = useCallback((changes) => {
+    update((d) => ({ ...d, pay: { ...d.pay, ...changes } }));
+  }, [update]);
+
+  const updatePayCurrent = useCallback((changes) => {
+    update((d) => ({ ...d, pay: { ...d.pay, current: { ...d.pay?.current, ...changes } } }));
+  }, [update]);
+
+  const addPosting = useCallback((posting) => {
+    const newPosting = { ...posting, id: makeId('post'), addedAt: new Date().toISOString() };
+    update((d) => ({ ...d, pay: { ...d.pay, postings: [...(d.pay?.postings || []), newPosting] } }));
+  }, [update]);
+
+  const updatePosting = useCallback((id, changes) => {
+    update((d) => ({ ...d, pay: { ...d.pay, postings: (d.pay?.postings || []).map((p) => (p.id === id ? { ...p, ...changes } : p)) } }));
+  }, [update]);
+
+  const deletePosting = useCallback((id) => {
+    update((d) => ({ ...d, pay: { ...d.pay, postings: (d.pay?.postings || []).filter((p) => p.id !== id) } }));
+  }, [update]);
+
   // Bank Sync (Plaid). Items hold each connection's account mapping and sync cursor;
   // the access tokens stay on the local server.
   const savePlaidItem = useCallback((item) => {
@@ -532,6 +554,11 @@ export function useFinanceData(store) {
     updateVaultDocument,
     deleteVaultDocument,
     deleteVaultData,
+    updatePay,
+    updatePayCurrent,
+    addPosting,
+    updatePosting,
+    deletePosting,
     savePlaidItem,
     applyPlaidSync,
     setPlaidItemError,

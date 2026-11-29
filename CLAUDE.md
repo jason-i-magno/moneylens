@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-MoneyLens is a personal finance tracker web app — a local-first alternative to apps like Rocket Money. It tracks spending, income, subscriptions, budgets, a mortgage, and net worth without paid APIs. Transactions come in as **CSV files downloaded from the bank's website** or, optionally, through **Bank Sync** (Plaid's free Trial plan, via a small local server); balances and mortgage payments can also be read from **statement PDFs**. With an Anthropic API key, **Claude** can optionally read HSA receipts, insurance declarations pages and tax forms, explain the tax estimate, describe vault documents that aren't IDs and answer questions about them, write the monthly review's summary, a property tax protest letter and messages to lower or cancel a bill, and review insurance coverage; without one, receipts, policies and tax forms are entered by hand, the review has no written summary, and the protest and messages are plain. App data stays on the user's own computer: in one SQLite database through the app's local server, shared by every browser that opens it there (see [Storage](#storage)), or in the browser itself.
+MoneyLens is a personal finance tracker web app — a local-first alternative to apps like Rocket Money. It tracks spending, income, subscriptions, budgets, a mortgage, and net worth without paid APIs. Transactions come in as **CSV files downloaded from the bank's website** or, optionally, through **Bank Sync** (Plaid's free Trial plan, via a small local server); balances and mortgage payments can also be read from **statement PDFs**. With an Anthropic API key, **Claude** can optionally read HSA receipts, insurance declarations pages and tax forms, explain the tax estimate, describe vault documents that aren't IDs and answer questions about them, read job postings and draft pay talking points, write the monthly review's summary, a property tax protest letter and messages to lower or cancel a bill, and review insurance coverage; without one, receipts, policies and tax forms are entered by hand, the review has no written summary, and the protest and messages are plain. App data stays on the user's own computer: in one SQLite database through the app's local server, shared by every browser that opens it there (see [Storage](#storage)), or in the browser itself.
 
 Built-in support: CSV profiles for **US Bank checking, American Express, and Discover**; statement PDF parsers for **Lakeview/LoanCare**, **Rocket Mortgage** and **Valon/Carrington** (mortgage payments) and **US Bank** (account balances). Other banks work through manual column mapping or Bank Sync.
 
@@ -18,10 +18,10 @@ Built-in support: CSV profiles for **US Bank checking, American Express, and Dis
 - **Charts:** Recharts
 - **CSV parsing:** PapaParse
 - **PDF parsing:** pdfjs-dist (loaded on demand — only the Mortgage and Net Worth pages import it)
-- **Claude:** `@anthropic-ai/sdk` + `zod`, on the local server only (`server/anthropic.js`, used by the receipts, review, appeal, policies, taxes and vault APIs); browser code never imports them
+- **Claude:** `@anthropic-ai/sdk` + `zod`, on the local server only (`server/anthropic.js`, used by the receipts, review, appeal, policies, taxes, vault and pay APIs); browser code never imports them
 - **Tests:** Vitest (unit tests for `src/utils` and `server/`, run with `TZ=Etc/GMT+10` (UTC−10) so UTC-vs-local date bugs show up)
 - **Lint:** ESLint 9 flat config with `react-hooks` and `react-refresh`
-- **Backend:** none, except the local server: the Bank Sync API (`server/plaidApi.js`), the data API (`server/dataApi.js`), the receipts API (`server/receiptsApi.js`), the review API (`server/reviewApi.js`), the appeal API (`server/appealApi.js`), the policies API (`server/policiesApi.js`), the taxes API (`server/taxesApi.js`) and the vault API (`server/vaultApi.js`), Vite plugins that run inside `npm run dev` / `npm run preview`. Everything else is client-side and deploys as a static site (Vercel/Netlify); there Bank Sync just shows setup instructions, the HSA page, policy documents, tax forms, the vault and the review's summary say they need the server, and the data stays in the browser.
+- **Backend:** none, except the local server: the Bank Sync API (`server/plaidApi.js`), the data API (`server/dataApi.js`), the receipts API (`server/receiptsApi.js`), the review API (`server/reviewApi.js`), the appeal API (`server/appealApi.js`), the policies API (`server/policiesApi.js`), the taxes API (`server/taxesApi.js`), the vault API (`server/vaultApi.js`) and the pay API (`server/payApi.js`), Vite plugins that run inside `npm run dev` / `npm run preview`. Everything else is client-side and deploys as a static site (Vercel/Netlify); there Bank Sync just shows setup instructions, the HSA page, policy documents, tax forms, the vault and the review's summary say they need the server, and the data stays in the browser.
 
 ## Commands
 
@@ -83,6 +83,7 @@ All rules live in `src/utils/transactions.js` — use these helpers, never re-im
 | `/policies` | Bills & Policies | Each recurring bill's yearly cost and price changes; insurance policies from declarations pages (read by Claude when set up); coverage checks and Claude's review; messages to ask for a lower price, cancel, or get a quote (below) |
 | `/taxes` | Taxes | A running estimate of a year's federal and state income tax against withholding, with the W-4 change per paycheck; tax forms and pay stubs (read by Claude when set up); the forms to expect; filing status and dependents; coming changes; Claude's explanation (below) |
 | `/vault` | Family Documents | A passphrase-encrypted vault for birth certificates, Social Security cards, statements and other papers: encrypted in the browser, searchable, IDs never sent to Claude, other papers described by Claude, questions answered from the descriptions (below) |
+| `/pay` | Market Pay | Job postings with pay ranges (pasted or screenshotted, read by Claude when set up, or by hand), placed on the user's own career ladder: each level's typical range, where the user's pay sits, the next level's median; talking points by Claude (below) |
 | `/import` | Import | CSV import wizard (below) |
 | `/bank-sync` | Bank Sync | Connect banks through Plaid, choose where each account syncs, sync, reconnect, disconnect (below) |
 | `/settings` | Settings | Delete saved bank profiles; edit category keywords; re-categorize imported and synced transactions; storage (move this browser's data to the server; earlier versions and restore); export/import JSON; reset |
@@ -185,6 +186,14 @@ Identity documents in an app with no login, so everything readable is encrypted 
 - **Claude never sees ID documents:** the kind is chosen before anything can be read, and `describe` is offered only for other kinds (`ID_KINDS`: birth certificate, Social Security card, passport, driver's license, other ID); the server refuses ID kinds too (its own copy of the list, kept equal by a test). For other papers the browser sends that one decrypted file to `describe` (not stored); Claude returns a title, kind, person, issuer, dates, summary and facts, numbers removed. **Questions** (`ask`) go with the descriptions only (`askDocuments`: numbers removed again, documents referred to as D1, D2… since their ids are digit runs the removal would erase), never the files. Keyword search (`searchDocuments`) works without Claude.
 - **Number removal** (`redactNumbers`): Social Security numbers, runs of 7 or more digits and card-style groups of four become "[number removed]"; dates, dollar amounts and masked last-four digits stay. Applied to everything Claude returns and everything sent with a question.
 - **Expiring soon** (`expiringDocuments`): documents with an expiry within `EXPIRING_DAYS` (180) or past.
+
+## Market Pay (`/pay`)
+
+Helpers in `src/utils/pay.js` (pure, tested); browser calls in `src/utils/payClient.js`; the server in `server/payApi.js` (`/api/pay/*`: `status`, `read`, `talk`; nothing stored there). Postings come in only from the user (pasted text, or a screenshot or PDF): nothing is fetched or scraped from job sites. The code has no employer's levels or state's rules: the ladder is the user's (`data.pay.levels`, names and notes, lowest first).
+
+- **Reading** (`read`): Claude gets the posting and the ladder and returns the company, title, stated level, a suggested rung (`levelId`, one of the ladder's ids or `none`, with `levelReason`), the pay range (base, `period` year or hour), location, workplace, posting date, experience, clearance and notes (ranges covering several levels, location differentials). The user checks it before saving.
+- **Ranges** (`levelStats`): for each level, the postings placed on it from the last `FRESH_MONTHS` (18), as yearly pay (`yearlyRange`: hourly × `HOURS_A_YEAR`, 2,080; one figure counts as both ends): the lowest and highest, the typical range (the median low end to the median high end) and the median midpoint. `payPosition`: the user's base within their level's typical range (0 at its low end, 1 at its high end; `positionText` in thirds), against its median, and the next level's median minus it.
+- **Talking points** (`talk`, from `talkFacts`: title, level, base pay, each level's figures in whole dollars, the companies, the date span; no posting text or links): a summary, three to six points with a placeholder for the user's accomplishments, and a caution (new-hire ranges, not current pay; small samples), saved as `data.pay.talkingPoints`.
 
 ## Monthly Review (`/review`)
 
@@ -402,6 +411,7 @@ One JSON document, the same wherever it's stored (a version in the server's data
     "years": { "2026": { "wages": "optional, before any form", "propertyTax": 0, "charity": 0, "stateRate": "optional %", "…": "see YEAR_FIELDS" } },
     "explanations": { "2026": { "summary": "", "suggestions": [{ "title": "", "detail": "" }], "by": "", "at": "YYYY-MM-DD" } }
   },
+  "pay": { "current": { "title": "", "levelId": "lvl_…", "base": 0, "targetLevelId": "optional" }, "levels": [{ "id": "lvl_…", "name": "", "note": "optional" }], "postings": [{ "id": "post_…", "company": "", "title": "", "statedLevel": "", "levelId": "lvl_… | empty", "payMin": 0, "payMax": 0, "period": "year | hour", "location": "", "workplace": "onsite | hybrid | remote | unknown", "posted": "YYYY-MM-DD | empty", "experience": "", "clearance": "", "url": "", "notes": "", "readBy": "optional", "addedAt": "" }], "talkingPoints": { "summary": "", "points": [""], "caution": "", "by": "", "at": "" } },
   "vault": { "salt": "base64", "iterations": 600000, "wrappedKey": "base64", "documents": [{ "id": "vdoc_…", "fileId": "file_…", "sealed": "base64: the encrypted description { kind, title, person, issuer, date, expires, summary, facts, notes, fileName, mime, size, describedBy? }", "addedAt": "" }] },
   "bills": [{ "id": "bill_…", "name": "", "amount": 0, "day": 20, "category": "utilities", "keywords": ["optional"], "varies": "optional true", "since": "YYYY-MM, optional", "createdAt": "" }],
   "plaid": {
@@ -416,7 +426,7 @@ One JSON document, the same wherever it's stored (a version in the server's data
 
 - `type` exists only on imported and synced transactions; `isSubscription` is set on import (and by re-categorize).
 - `importedFrom` is the profile ID of the file the row came from, `"manual"` for an unsaved manual mapping, or a Bank Sync account's `target`.
-- `merchantName` and `plaidCategory` are present only when Plaid supplied them; `pairedTransfer: true` only on matched Bank Sync transfers; `transferAccountId` only on transfers linked to a Net Worth account; an account's `paycheckKeywords` and `paycheckContribution` only on assets that follow paychecks; `netWorth.projection` only once a projection setting is changed, and each of its keys only when set (otherwise the default or the figure worked out from the data); a mortgage payment's `activity` only when its statement listed dated payments; a loan's `pastServicers` only after a servicing transfer; a property's `tax` only once its Property Tax page is used (`{ appraisalDate, salesFrom, salesTo, deadline, years, trend, parcel, noticeValue, requested, lastTax, lastTaxValue, rate, sqft, beds, baths, yearBuilt, comps: [{ id, address, saleDate, price, sqft, beds, baths, yearBuilt, include }], evidence: [{ id, kind: 'appraisal' | 'sale', date, value, notes }], letter, reason, letterBy, letterAt }`, each key only when set); `bills` only once a bill is set up on the calendar (a bill's `keywords`, `varies` and `since` only when set); `hsa` only once a receipt is added (a receipt's `transactionId`, file fields, `readBy` and `reimbursed*` only when set); `vault` only once a vault is created; `taxes` only once the Taxes page is used (each part only once set); `policies` only once a policy is added or notes are written (a policy's `policyNumber`, file fields and `readBy` only when set, `notes` and `review` only once written); `categorySetByUser: true` only on categories the user chose (see Auto-Categorization). Optional fields whose absence is the right default for old data need no migration.
+- `merchantName` and `plaidCategory` are present only when Plaid supplied them; `pairedTransfer: true` only on matched Bank Sync transfers; `transferAccountId` only on transfers linked to a Net Worth account; an account's `paycheckKeywords` and `paycheckContribution` only on assets that follow paychecks; `netWorth.projection` only once a projection setting is changed, and each of its keys only when set (otherwise the default or the figure worked out from the data); a mortgage payment's `activity` only when its statement listed dated payments; a loan's `pastServicers` only after a servicing transfer; a property's `tax` only once its Property Tax page is used (`{ appraisalDate, salesFrom, salesTo, deadline, years, trend, parcel, noticeValue, requested, lastTax, lastTaxValue, rate, sqft, beds, baths, yearBuilt, comps: [{ id, address, saleDate, price, sqft, beds, baths, yearBuilt, include }], evidence: [{ id, kind: 'appraisal' | 'sale', date, value, notes }], letter, reason, letterBy, letterAt }`, each key only when set); `bills` only once a bill is set up on the calendar (a bill's `keywords`, `varies` and `since` only when set); `hsa` only once a receipt is added (a receipt's `transactionId`, file fields, `readBy` and `reimbursed*` only when set); `pay` only once the Market Pay page is used; `vault` only once a vault is created; `taxes` only once the Taxes page is used (each part only once set); `policies` only once a policy is added or notes are written (a policy's `policyNumber`, file fields and `readBy` only when set, `notes` and `review` only once written); `categorySetByUser: true` only on categories the user chose (see Auto-Categorization). Optional fields whose absence is the right default for old data need no migration.
 
 ### Schema versions and migration
 
@@ -424,7 +434,7 @@ One JSON document, the same wherever it's stored (a version in the server's data
 
 ### ID generation
 
-Always use `makeId(prefix)` from `src/utils/ids.js` (`tx_`, `sub_`, `prop_`, `loan_`, `mpay_`, `acct_`, `snap_`, `chg_`, `rcpt_`, `comp_`, `evid_`, `bill_`, `pol_`, `taxdoc_`, `dep_`, `vdoc_`). It returns `prefix_<Date.now()>` and appends `_N` when called more than once in the same millisecond. Batch operations use one `makeId` plus an index (`tx_1711234567890_0`, `_1`, …). Never build IDs from raw `Date.now()` in a loop — that produced duplicate IDs (and deleting one record deleted all of them). Call `makeId` outside `setState` updaters (see `applyPlaidSync`): React may run an updater twice.
+Always use `makeId(prefix)` from `src/utils/ids.js` (`tx_`, `sub_`, `prop_`, `loan_`, `mpay_`, `acct_`, `snap_`, `chg_`, `rcpt_`, `comp_`, `evid_`, `bill_`, `pol_`, `taxdoc_`, `dep_`, `vdoc_`, `post_`, `lvl_`). It returns `prefix_<Date.now()>` and appends `_N` when called more than once in the same millisecond. Batch operations use one `makeId` plus an index (`tx_1711234567890_0`, `_1`, …). Never build IDs from raw `Date.now()` in a loop — that produced duplicate IDs (and deleting one record deleted all of them). Call `makeId` outside `setState` updaters (see `applyPlaidSync`): React may run an updater twice.
 
 ## Project Structure
 
@@ -449,6 +459,7 @@ moneylens/
 │   ├── policiesApi.js             # Bills & Policies API: policy documents, reading them, coverage review and messages by Claude, Vite plugin
 │   ├── taxesApi.js                # Taxes API: tax forms, reading them and explaining the estimate with Claude, Vite plugin
 │   ├── vaultApi.js                # Vault API: encrypted files, describing non-ID documents and answering questions with Claude, Vite plugin
+│   ├── payApi.js                  # Market Pay API: reading postings and drafting talking points with Claude, Vite plugin
 │   └── *.test.js
 └── src/
     ├── main.jsx                   # Opens the storage, then ErrorBoundary + BrowserRouter + App
@@ -484,6 +495,8 @@ moneylens/
     │   ├── vaultCrypto.js         # Vault encryption in the browser: passphrase, vault key, files and descriptions
     │   ├── redact.js              # Removes ID and account numbers from text (also used by the server)
     │   ├── vaultClient.js         # Browser calls to /api/vault
+    │   ├── pay.js                 # Market pay: yearly ranges, level ranges, where the user's pay sits, facts for Claude
+    │   ├── payClient.js           # Browser calls to /api/pay
     │   ├── review.js              # Monthly review: totals, merchant matching, price increases, unusual and new recurring charges, recurring bills
     │   ├── billCalendar.js        # Bills calendar: each month's bills (charged, expected, late), totals, weeks
     │   ├── reviewClient.js        # Browser calls to /api/review
@@ -523,7 +536,7 @@ moneylens/
     │   └── ImportPreviewTable.jsx
     └── pages/
         ├── Dashboard.jsx  Review.jsx  Subscriptions.jsx  BillsCalendar.jsx  Spending.jsx  Income.jsx  Trends.jsx
-        ├── Budgets.jsx    Mortgage.jsx       PropertyTax.jsx  NetWorth.jsx  HsaReceipts.jsx  Policies.jsx  Taxes.jsx  Vault.jsx  Import.jsx  BankSync.jsx  Settings.jsx
+        ├── Budgets.jsx    Mortgage.jsx       PropertyTax.jsx  NetWorth.jsx  HsaReceipts.jsx  Policies.jsx  Taxes.jsx  Vault.jsx  MarketPay.jsx  Import.jsx  BankSync.jsx  Settings.jsx
 ```
 
 ## Coding Conventions
@@ -563,6 +576,7 @@ Not built yet (build only when asked):
 - Property tax: comparables are compared by price per square foot only (no adjustments for lot, basement, garage or condition), and the protest is filed by the owner (no filing from the app)
 - Bills calendar: bills charged monthly or every two or three months (and quarterly or yearly manual subscriptions); weekly or every-two-weeks charges aren't found, nor yearly ones that aren't manual subscriptions; paychecks are one employer's (a second job or other income isn't shown), and raises show only once paid
 - Monthly review: notifications only through ntfy (no email); merchant matching works from descriptions, so a merchant whose descriptions change can look new, and yearly charges aren't expected unless they're manual subscriptions
+- Market Pay: postings only come in by hand (no alerts or feeds), ranges are base pay only (no bonus or equity), and a posting's level is the user's (or Claude's) judgment
 - Vault: a forgotten passphrase loses the documents; while unlocked, decrypted documents are in the tab's memory (a malicious browser extension could read them); number removal is by pattern; files aren't in exports; no sharing with another person
 - Taxes: an estimate, not a return (see the page's list of what's left out); state tax only for a flat-rate state, with the rules the user enters; tax figures must be added each year; one 1099-INT expected per account even when a bank sends one for several
 - Bills & Policies: yearly bills are found only as policies or manual subscriptions (charges once a year aren't detected), a merchant whose bank description changed shows only under its newest name, the review isn't advice from a licensed agent, and policy documents aren't in exports
