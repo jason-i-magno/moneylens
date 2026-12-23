@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  buildMonthlyReview, detectSparseBills, expectedBills, merchantKey, netWorthChange, newRecurring, planComparison, priceIncreases, reviewFacts,
+  buildMonthlyReview, detectSparseBills, expectedBills, isFixedPrice, merchantKey, netWorthChange, newRecurring, planComparison, priceIncreases, reviewFacts,
   unusualCharges,
 } from './review';
 
@@ -245,5 +245,22 @@ describe('monthly review', () => {
       billsNextMonth: { month: 'November 2026', total: 0, largest: [] },
       netWorth: null,
     });
+  });
+});
+
+describe('a price that just changed', () => {
+  it('is fixed from the month it changes, unless the jump looks like a one-off', () => {
+    expect(isFixedPrice([10, 10, 12])).toBe(true);
+    expect(isFixedPrice([10, 12, 12])).toBe(true);
+    expect(isFixedPrice([10, 12])).toBe(false);
+    expect(isFixedPrice([10, 11, 12])).toBe(false);
+    expect(isFixedPrice([10, 10, 45])).toBe(false);
+    expect(isFixedPrice([10])).toBe(false);
+  });
+
+  it('is what the next month expects, not an average with the old price', () => {
+    const at = (amounts) => expectedBills(amounts.map((a, i) => debit(`2026-${['08', '09', '10'][i]}-12`, a, 'STREAMCO')), [], '2026-10').map((b) => [b.amount, b.varies]);
+    expect(at([10, 10, 12])).toEqual([[12, false]]);
+    expect(at([10, 12, 12])).toEqual([[12, false]]);
   });
 });

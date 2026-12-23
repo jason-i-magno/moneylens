@@ -43,12 +43,15 @@ Gaps that are known and accepted are in CLAUDE.md, not here.
 - **I4 Dependency security updates** that need no major version.
 - **I6 Clearer messages** when Claude's answer is cut off, and on Market Pay when a level has no range to place pay in.
 - **I7 Manual subscriptions match detected bills by whole words,** not letters inside another word.
+- **B22 The combined mortgage view kept only one loan's balance** in a month when several were owed. It now adds them up,
+  orders its table by month, and has a calculator for each active loan.
+- **B23 Projection changes that can't take effect** now say why, and a property can't be picked for deposits or payoffs.
+- **B24 A change made while newer data was loading could overwrite it.** If that save had to be retried, it went out on
+  top of the other window's version without a conflict.
+- **I5 React Router 7 and Vitest 5,** which clear the last `npm audit` findings.
+- **I8 A price rise is the new fixed price from its first month** in the Bills Calendar and Bills & Policies. The month
+  after it, the calendar used to show an average with the old price.
 
 ## To do
 
-- **I5 Major updates for the remaining `npm audit` findings:** React Router 7 and a newer Vitest.
-- **B22 The combined mortgage view** overwrites balances in the same month when two loans are active at once.
-- **B23 Projection changes that can't take effect** (a one-time amount or payoff in a past month, or on a property) do
-  nothing without saying so.
-- **B24 A save still waiting after a conflict refresh** can carry older data (rare; not reproduced yet).
-- **I8 Bills Calendar and Bills & Policies could show a price rise as the new fixed price** in the month it happens.
+Nothing open. The known gaps are in CLAUDE.md.

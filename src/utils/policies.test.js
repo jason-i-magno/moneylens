@@ -171,3 +171,11 @@ describe('manual subscriptions next to detected bills', () => {
     expect(recurringCosts(data, TODAY).bills.map((b) => b.name)).not.toContain('Healthcare');
   });
 });
+
+describe('a price rise in its first month', () => {
+  it("keeps the bill, at its new price, with the change", () => {
+    const [bill] = recurringCosts({ transactions: monthly('DEMO GYM', '2026-05', 6, (i) => (i === 5 ? 35 : 30), 12, 'health') }, TODAY).bills;
+    expect(bill).toMatchObject({ fixed: true, amount: 35, perYear: 420, change: 5, increased: true });
+    expect(bill.changes).toHaveLength(1);
+  });
+});

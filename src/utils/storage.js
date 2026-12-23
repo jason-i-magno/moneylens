@@ -91,12 +91,14 @@ export function createSaver({ request, rev, onState = () => {}, retryDelays = [1
   let sending = false;
   let retryTimer = null;
   let failures = 0;
+  let loads = 0; // how many times newer data replaced this window's (replaceBase)
 
   async function flush() {
     if (sending || retryTimer || !waiting) return;
     const job = waiting;
     waiting = null;
     sending = true;
+    const loadsBefore = loads;
     onState({ status: 'saving' });
     try {
       const out = await request('save', { baseRev, data: job.data, ...(job.note && { note: job.note }) });
@@ -105,7 +107,11 @@ export function createSaver({ request, rev, onState = () => {}, retryDelays = [1
       job.waiters.forEach((w) => w.resolve(out));
       if (!waiting) onState({ status: 'saved', rev: out.rev, savedAt: out.savedAt });
     } catch (err) {
-      if (err.code === 'CONFLICT') {
+      if (loads !== loadsBefore) {
+        // Newer data was loaded while this was being sent, so its changes are gone already. Sending it again would put
+        // the old data on top; anything waiting now was made after the load and stays.
+        job.waiters.forEach((w) => w.reject(new StorageError('CONFLICT', 'Changed in another window.')));
+      } else if (err.code === 'CONFLICT') {
         const dropped = [...job.waiters, ...(waiting?.waiters || [])];
         waiting = null;
         dropped.forEach((w) => w.reject(err));
@@ -148,6 +154,18 @@ export function createSaver({ request, rev, onState = () => {}, retryDelays = [1
     // After loading a newer version (only while nothing is unsaved)
     setRev(next) {
       baseRev = next;
+    },
+    // After loading a newer version that replaces this window's data, unsaved changes included: they were made on the
+    // old data, so none of them may be sent on top of the new version
+    replaceBase(next) {
+      baseRev = next;
+      loads += 1;
+      failures = 0;
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      const dropped = waiting?.waiters || [];
+      waiting = null;
+      dropped.forEach((w) => w.reject(new StorageError('CONFLICT', 'Changed in another window.')));
     },
     hasUnsaved: () => sending || !!waiting,
     // Skips the wait before the next retry (the window got focus, the network came back)
@@ -233,7 +251,8 @@ function createServerStore(remote) {
     }
     if (out.unchanged || !out.data) return;
     if (reason !== 'conflict' && saver.hasUnsaved()) return; // changed here while loading
-    saver.setRev(out.rev);
+    if (out.rev <= saver.rev) return; // another load, or a save made since, already got this far
+    saver.replaceBase(out.rev);
     current = migrateData(out.data);
     listeners.forEach((fn) => fn({ data: current, reason }));
     setState({ status: 'saved', rev: out.rev, savedAt: out.savedAt });

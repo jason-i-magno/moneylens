@@ -91,6 +91,38 @@ describe('saving to the server', () => {
     saver.save({ n: 3 });
     expect(server.calls[1].body).toEqual({ baseRev: 7, data: { n: 3 } });
   });
+
+  it('never sends a change made on the old data on top of a version loaded since', async () => {
+    const server = fakeServer();
+    const saver = createSaver({ request: server.request, rev: 3, retryDelays: [1000] });
+    // Made while the newer version was loading; the server couldn't be reached, so it waits to be sent again
+    const stale = saver.save({ n: 'stale' });
+    server.calls[0].reject(server.error('NO_SERVER'));
+    await vi.advanceTimersByTimeAsync(0);
+    saver.replaceBase(7);
+    await expect(stale).rejects.toMatchObject({ code: 'CONFLICT' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(server.calls).toHaveLength(1);
+    expect(saver.hasUnsaved()).toBe(false);
+  });
+
+  it('drops a stale save still being sent, and keeps a change made after the load', async () => {
+    for (const code of ['CONFLICT', 'NO_SERVER']) {
+      const server = fakeServer();
+      const states = [];
+      const saver = createSaver({ request: server.request, rev: 3, onState: (s) => states.push(s.status), retryDelays: [1000] });
+      const stale = saver.save({ n: 'stale' });
+      saver.replaceBase(7);
+      const fresh = saver.save({ n: 'fresh' });
+      server.calls[0].reject(server.error(code));
+      await expect(stale).rejects.toMatchObject({ code: 'CONFLICT' });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(server.calls.map((c) => c.body)).toEqual([{ baseRev: 3, data: { n: 'stale' } }, { baseRev: 7, data: { n: 'fresh' } }]);
+      server.calls[1].resolve({ rev: 8, savedAt: 't8' });
+      await expect(fresh).resolves.toMatchObject({ rev: 8 });
+      expect(states).not.toContain('conflict');
+    }
+  });
 });
 
 describe('the newest data a store has', () => {

@@ -185,6 +185,34 @@ export function describeChange(c, nameOf) {
   return `${changeEffectText(c, nameOf)} ${c.kind === 'oneTime' || c.kind === 'payOff' ? 'in' : 'from'} ${formatShortMonth(c.month)}`;
 }
 
+// Why a change does nothing in the projection, or less than it says, for the list to show; null when it does all of it.
+// `start` is projectNetWorth's (its month, accounts and loans), `counted` the change after withoutCountedChanges.
+export function changeNote(c, counted, { month, accounts, loans }) {
+  const account = accounts.find((a) => a.id === c.accountId);
+  const over = (months) => monthIndex(c.month) + months <= monthIndex(month) + 1; // nothing left after this month
+  const past = `no effect: the projection starts after ${formatShortMonth(month)}`;
+  if (c.kind === 'oneTime') return over(1) ? past : null;
+  if (counted?.amount === 0 && c.amount) return 'no effect: already in your average months';
+  if (counted && c.amount && counted.amount !== c.amount) return 'partly in your average months already, so only the rest is added';
+  if (c.kind === 'periodCost') {
+    if (over(Math.round(c.years * 12))) return past;
+    return c.accountId && !account ? 'paid from savings: its account was removed' : null;
+  }
+  if (!['contribution', 'spendAccount', 'payOff'].includes(c.kind)) return null;
+  if (!account) return 'no effect: its account was removed';
+  if (c.kind === 'contribution') {
+    if (account.kind === 'home') return "no effect: a property can't take deposits";
+    if (account.kind === 'flat') return 'no effect: the account is held as it is';
+    if (c.times && over((c.times - 1) * c.every + 1)) return past;
+  }
+  if (c.kind === 'payOff') {
+    if (over(1)) return past;
+    if (account.kind === 'home') return "no effect: a property can't pay a debt";
+    if (![...accounts.filter((a) => a.kind === 'debt'), ...loans].some((d) => d.id === c.debtId)) return "no effect: the debt isn't owed any more";
+  }
+  return null;
+}
+
 // The saved changes that are well formed; `enabled: false` ones are kept (the list shows them) but marked
 const wellFormed = {
   takeHome: (c) => Number.isFinite(c.amount),

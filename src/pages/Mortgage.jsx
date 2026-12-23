@@ -5,7 +5,7 @@ import { formatCurrency } from '../constants/categories';
 import { chartTooltipProps } from '../constants/chartTooltip';
 import {
   generateAmortization, buildActualTimeline, extrapolateFromBalance, amortizationRows, trajectoryStart, compareExtraPayments, extraPaymentImpact, readMortgageJson,
-  averageExtraPrincipal, loanServicers, servicerOn,
+  averageExtraPrincipal, loanServicers, servicerOn, combineTimelines, loanEndMonth
 } from '../utils/mortgageCalculations';
 import Modal from '../components/Modal';
 import FileDropZone from '../components/FileDropZone';
@@ -304,7 +304,7 @@ function CombinedAmortTable({ rows }) {
           </thead>
           <tbody>
             {displayRows.map((row) => (
-              <tr key={`${row.date}-${row.loanLabel}`} className={rowClass(row)}>
+              <tr key={`${row.date}-${row.loanId}`} className={rowClass(row)}>
                 <td>{row.paymentNumber}</td>
                 <td>{row.date}</td>
                 <td className="desc-cell">{row.loanLabel}</td>
@@ -610,29 +610,14 @@ export default function Mortgage({ data, finance }) {
 
   // Combined timeline
   const combinedData = useMemo(() => {
-    const map = {};
-    for (const loan of loans) {
-      const ld = loanData[loan.id];
-      if (!ld) continue;
-      const startMonth = loan.startDate.slice(0, 7);
-      map[startMonth] = { ...map[startMonth], date: startMonth, projected: loan.loanAmount };
-      if (loan.status === 'paid_off') {
-        ld.schedule.forEach((s) => {
-          if (!loan.payoffDate || s.date < loan.payoffDate.slice(0, 7)) {
-            map[s.date] = { ...map[s.date], date: s.date, projected: s.balance };
-          }
-        });
-      } else {
-        ld.schedule.forEach((s) => { map[s.date] = { ...map[s.date], date: s.date, projected: s.balance }; });
-      }
-      ld.actualTimeline.forEach((a) => { map[a.date] = { ...map[a.date], date: a.date, actual: a.balance }; });
-      if (ld.extrapolatedTimeline) {
-        ld.extrapolatedTimeline.forEach((e) => { map[e.date] = { ...map[e.date], date: e.date, extrapolated: e.balance }; });
-      }
-      extraPlans[loan.id]?.chartTimeline?.forEach((e) => { map[e.date] = { ...map[e.date], date: e.date, withExtra: e.balance }; });
-    }
-    return Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
-  }, [loans, loanData, extraPlans]);
+    return combineTimelines(loans.filter((loan) => loanData[loan.id]).map((loan) => ({
+      end: loanEndMonth(loan, loans, payments),
+      projected: loanData[loan.id].projectedTimeline,
+      actual: loanData[loan.id].actualTimeline,
+      extrapolated: loanData[loan.id].extrapolatedTimeline,
+      withExtra: extraPlans[loan.id]?.chartTimeline,
+    })));
+  }, [loans, payments, loanData, extraPlans]);
 
   const refiDate = useMemo(() => {
     const refi = loans.find((l) => l.refinancesLoanId);
@@ -671,11 +656,10 @@ export default function Mortgage({ data, finance }) {
     };
   }, [loans, loanData, payments]);
 
-  // Combined amortization: stitch projected schedules + overlay actual payments
+  // Combined amortization: every loan's rows by month, each until the loan was paid off
   const combinedSchedule = useMemo(() => {
     if (loans.length === 0) return [];
     const rows = [];
-    let paymentNum = 0;
 
     // Sort loans by start date
     const sortedLoans = [...loans].sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -684,16 +668,15 @@ export default function Mortgage({ data, finance }) {
       const ld = loanData[loan.id];
       if (!ld) continue;
       const loanLabel = loan.label.split('(')[0].trim();
+      const end = loanEndMonth(loan, loans, payments);
 
       for (const row of amortizationRows(ld.schedule, ld.loanPayments, ld.trajectory || [], extraPlans[loan.id]?.withExtra || [])) {
-        // For paid-off loans, stop at payoff month
-        if (loan.status === 'paid_off' && loan.payoffDate && row.date >= loan.payoffDate.slice(0, 7)) break;
-        paymentNum++;
-        rows.push({ ...row, paymentNumber: paymentNum, loanLabel });
+        if (end && row.date >= end) break;
+        rows.push({ ...row, loanId: loan.id, loanLabel });
       }
     }
-    return rows;
-  }, [loans, loanData, extraPlans]);
+    return rows.sort((a, b) => a.date.localeCompare(b.date)).map((row, i) => ({ ...row, paymentNumber: i + 1 }));
+  }, [loans, payments, loanData, extraPlans]);
 
   // ─── Handlers ───
   const handleSaveLoan = (loanForm) => {
@@ -928,15 +911,16 @@ export default function Mortgage({ data, finance }) {
         </div>
       )}
 
-      {activeTab === 'combined' && loans.length > 1 && activeLoan && extraPlans[activeLoan.id] && (
+      {activeTab === 'combined' && loans.length > 1 && loans.filter((l) => extraPlans[l.id]).map((loan) => (
         <ExtraPaymentCard
-          title={`Extra Payment Calculator — ${activeLoan.label.split('(')[0].trim() || activeLoan.label}`}
-          loan={activeLoan}
-          payments={loanData[activeLoan.id].loanPayments}
-          plan={extraPlans[activeLoan.id]}
-          onChange={setExtraFor(activeLoan.id)}
+          key={loan.id}
+          title={`Extra Payment Calculator — ${loan.label.split('(')[0].trim() || loan.label}`}
+          loan={loan}
+          payments={loanData[loan.id].loanPayments}
+          plan={extraPlans[loan.id]}
+          onChange={setExtraFor(loan.id)}
         />
-      )}
+      ))}
 
       {activeTab === 'combined' && combinedSchedule.length > 0 && (
         <CombinedAmortTable rows={combinedSchedule} />

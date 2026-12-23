@@ -42,10 +42,10 @@ const HELP = 'Changes you expect, from a month on: take-home pay or spending goi
 const ACCOUNT_KINDS = ['contribution', 'spendAccount', 'payOff'];
 
 // The projection's future changes: listed with a switch and Delete, plus a form to add one.
-// `changes` are resolveChanges' (sorted, well formed); `accounts` ({ id, name }) are the ones deposits, spending
+// `changes` are resolveChanges' (sorted, well formed); `accounts` ({ id, name, property }) are the ones deposits, spending
 // down and paying off can use, `debts` ({ id, name }) the debts and loans that can be paid off; `markerNumbers`
-// maps a change id to its number on the chart; `onSave({ changes })` replaces the list.
-export default function ProjectionChanges({ changes, accounts = [], debts = [], endMonth, markerNumbers = {}, open, onToggleHelp, onSave }) {
+// maps a change id to its number on the chart, `notes` to why it has no (or less) effect; `onSave({ changes })` replaces the list.
+export default function ProjectionChanges({ changes, accounts = [], debts = [], endMonth, markerNumbers = {}, notes = {}, open, onToggleHelp, onSave }) {
   const [form, setForm] = useState(() => ({
     type: 'takeHomeDown', amount: '', month: '01', year: String(Number(currentMonth().slice(0, 4)) + 1), label: '',
     accountId: '', every: '12', times: '', match: '', years: '4', payFrom: '', growth: '', debtId: '',
@@ -58,7 +58,9 @@ export default function ProjectionChanges({ changes, accounts = [], debts = [], 
   const match = form.match.trim() ? Number(form.match) : undefined;
   const years = Number(form.years);
   const growth = form.growth.trim() ? Number(form.growth) : undefined;
-  const accountId = form.accountId || accounts[0]?.id || '';
+  // A property can be spent down (sold), but not take deposits or pay a debt
+  const usable = kind === 'contribution' || kind === 'payOff' ? accounts.filter((a) => !a.property) : accounts;
+  const accountId = usable.some((a) => a.id === form.accountId) ? form.accountId : usable[0]?.id || '';
   const debtId = form.debtId || debts[0]?.id || '';
   const nameOf = (id) => [...accounts, ...debts].find((a) => a.id === id)?.name || 'A removed account';
 
@@ -130,6 +132,7 @@ export default function ProjectionChanges({ changes, accounts = [], debts = [], 
                   {c.label && <strong>{c.label}: </strong>}
                   {describeChange(c, nameOf)}
                   {c.month > endMonth && <span className="muted"> (after the projection ends)</span>}
+                  {c.enabled !== false && notes[c.id] && <span className="warn-text"> ({notes[c.id]})</span>}
                 </span>
               </label>
               <button className="btn-icon danger" onClick={() => remove(c.id)}>Del</button>
@@ -157,8 +160,8 @@ export default function ProjectionChanges({ changes, accounts = [], debts = [], 
           <div className="form-group">
             <label>{kind === 'payOff' ? 'Paid from' : 'Account'}</label>
             <select value={accountId} onChange={set('accountId')}>
-              {accounts.length === 0 && <option value="">No accounts to use</option>}
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              {usable.length === 0 && <option value="">No accounts to use</option>}
+              {usable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
         )}

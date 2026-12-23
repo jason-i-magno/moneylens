@@ -8,7 +8,7 @@ import { formatCompactCurrency, formatCurrency } from '../constants/categories';
 import { chartTooltipProps } from '../constants/chartTooltip';
 import { currentMonth, formatMonth, formatShortMonth as shortMonth } from '../utils/dates';
 import {
-  RANGE_POINTS, baselineLoans, cashFlowBaseline, changeEffectText, resolveChanges, withoutCountedChanges, monthlyPaycheckContribution, projectNetWorth, projectionLoans,
+  RANGE_POINTS, baselineLoans, cashFlowBaseline, changeEffectText, changeNote, resolveChanges, withoutCountedChanges, monthlyPaycheckContribution, projectNetWorth, projectionLoans,
   projectionMilestones, resolveProjectionSettings,
 } from '../utils/projection';
 
@@ -215,7 +215,9 @@ export default function NetWorthProjection({ accounts, mortgages, transactions, 
   // tooltip lists
   const endMonth = expected.points.at(-1).month;
   // Accounts deposits can go into and that can be spent down: the user's own assets
-  const changeAccounts = accounts.filter((a) => a.type === 'asset' && !a.auto).map(({ id, name }) => ({ id, name }));
+  const changeAccounts = accounts.filter((a) => a.type === 'asset' && !a.auto).map(({ id, name, category }) => ({ id, name, property: category === 'property' }));
+  // Changes that do nothing, or less than they say
+  const changeNotes = Object.fromEntries(changes.map((c, i) => [c.id, changeNote(c, start.changes[i], start)]));
   // Debts a future change can pay off: the user's own and the mortgage loans
   const changeDebts = [
     ...accounts.filter((a) => a.type === 'liability' && !a.auto).map(({ id, name }) => ({ id, name })),
@@ -424,7 +426,7 @@ export default function NetWorthProjection({ accounts, mortgages, transactions, 
           to use the payments actually made.
         </p>
       )}
-      <ProjectionChanges changes={changes} accounts={changeAccounts} debts={changeDebts} endMonth={endMonth} markerNumbers={markerNumbers} {...helpFor('changes')} onSave={onSave} />
+      <ProjectionChanges changes={changes} accounts={changeAccounts} debts={changeDebts} endMonth={endMonth} markerNumbers={markerNumbers} notes={changeNotes} {...helpFor('changes')} onSave={onSave} />
       {flatCandidates.length > 0 && (
         <div className="projection-flat">
           <span className="muted">Hold as they are:</span>

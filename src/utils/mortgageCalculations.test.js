@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extraPaymentImpact, generateAmortization, readMortgageJson } from './mortgageCalculations';
+import { combineTimelines, extraPaymentImpact, generateAmortization, loanEndMonth, readMortgageJson } from './mortgageCalculations';
 
 const loan = { id: 'l1', label: 'Home', status: 'active', loanAmount: 300000, interestRate: 6, termYears: 30, monthlyPI: 1798.65, startDate: '2023-01-01' };
 const schedule = generateAmortization(300000, 6, 30, '2023-01-01');
@@ -47,5 +47,33 @@ describe('readMortgageJson', () => {
       expect(readMortgageJson(JSON.stringify(bad))).toBeNull();
     }
     expect(readMortgageJson('not json')).toBeNull();
+  });
+});
+
+describe('the combined balance', () => {
+  const line = (from, ...balances) => balances.map((balance, i) => ({ date: `2026-0${from + i}`, balance }));
+
+  it('adds up loans owed at the same time instead of keeping the last one', () => {
+    const rows = combineTimelines([
+      { end: null, projected: line(1, 100, 90, 80, 70), actual: line(1, 100, 85), extrapolated: line(2, 85, 75, 65), withExtra: line(2, 85, 60, 40) },
+      { end: null, projected: line(2, 50, 40, 30), actual: line(2, 50, 38), extrapolated: line(3, 38, 28), withExtra: null },
+    ]);
+    expect(rows).toEqual([
+      { date: '2026-01', projected: 100, actual: 100 },
+      { date: '2026-02', projected: 140, actual: 135 },
+      { date: '2026-03', projected: 120, actual: 113, extrapolated: 113, withExtra: 98 }, // the first loan's March isn't in yet
+      { date: '2026-04', projected: 100, extrapolated: 93, withExtra: 68 },
+    ]);
+  });
+
+  it('hands over from a refinanced loan to the new one without counting both or neither', () => {
+    const loans = [{ id: 'old', status: 'paid_off', payoffDate: '2026-02-20' }, { id: 'new', status: 'active', startDate: '2026-03-01', refinancesLoanId: 'old' }];
+    expect(loanEndMonth(loans[0], loans, [])).toBe('2026-03');
+    expect(loanEndMonth(loans[1], loans, [])).toBeNull();
+    const rows = combineTimelines([
+      { end: '2026-03', projected: line(1, 100, 90, 80, 70), actual: line(1, 100, 90), extrapolated: null },
+      { end: null, projected: line(3, 88, 80), actual: line(3, 88), extrapolated: null },
+    ]);
+    expect(rows.map((r) => [r.date, r.projected, r.actual])).toEqual([['2026-01', 100, 100], ['2026-02', 90, 90], ['2026-03', 88, 88], ['2026-04', 80, undefined]]);
   });
 });
