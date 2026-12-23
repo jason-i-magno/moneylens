@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PROJECTION_DEFAULTS, RAISE_TAKE_HOME_SHARE, cashFlowBaseline, describeChange, monthlyPaycheckContribution, projectNetWorth, projectionLoans, projectionMilestones,
-  resolveChanges, resolveProjectionSettings, withoutCountedChanges,
+  resolveChanges, resolveProjectionSettings, withoutCountedChanges, changeNote,
 } from './projection';
 
 const still = { years: 2, investReturn: 0, cashReturn: 0, homeGrowth: 0, raise: 0, inflation: 0 };
@@ -367,5 +367,40 @@ describe('milestones', () => {
       { amount: 500e3, month: '2030-03' },
       { amount: 1e6, month: '2030-05' },
     ]);
+  });
+});
+
+describe('changes that do nothing', () => {
+  const start = {
+    month: '2026-06',
+    accounts: [{ id: 'cash', kind: 'cash' }, { id: 'home', kind: 'home' }, { id: 'held', kind: 'flat' }, { id: 'card', kind: 'debt' }],
+    loans: [{ id: 'loan' }],
+  };
+  const note = (c, counted = c) => changeNote({ id: 'c', month: '2027-01', ...c }, { id: 'c', month: '2027-01', ...counted }, start);
+
+  it('say why', () => {
+    expect(note({ kind: 'oneTime', amount: 5, month: '2026-06' })).toMatch(/starts after Jun 2026/);
+    expect(note({ kind: 'payOff', accountId: 'cash', debtId: 'loan', month: '2026-01' })).toMatch(/starts after/);
+    expect(note({ kind: 'payOff', accountId: 'home', debtId: 'loan' })).toMatch(/property/);
+    expect(note({ kind: 'payOff', accountId: 'cash', debtId: 'gone' })).toMatch(/owed/);
+    expect(note({ kind: 'contribution', accountId: 'home', amount: 5, every: 1 })).toMatch(/property/);
+    expect(note({ kind: 'contribution', accountId: 'held', amount: 5, every: 1 })).toMatch(/held/);
+    expect(note({ kind: 'contribution', accountId: 'cash', amount: 5, every: 3, times: 2, month: '2026-01' })).toMatch(/starts after/);
+    expect(note({ kind: 'spendAccount', accountId: 'gone', years: 2 })).toMatch(/removed/);
+    expect(note({ kind: 'periodCost', amount: 5, years: 1, month: '2025-07' })).toMatch(/starts after/);
+    expect(note({ kind: 'spending', amount: 100 }, { kind: 'spending', amount: 0 })).toMatch(/already in your average/);
+    expect(note({ kind: 'spending', amount: 100 }, { kind: 'spending', amount: 40 })).toMatch(/partly/);
+  });
+
+  it('say nothing when the change takes effect', () => {
+    for (const c of [
+      { kind: 'oneTime', amount: 5, month: '2026-07' },
+      { kind: 'payOff', accountId: 'cash', debtId: 'card' },
+      { kind: 'contribution', accountId: 'cash', amount: 5, every: 3, times: 3, month: '2026-01' }, // one left, in July
+      { kind: 'spendAccount', accountId: 'home', years: 1 },
+      { kind: 'periodCost', amount: 5, years: 1, month: '2025-08' },
+      { kind: 'spending', amount: 100 },
+      { kind: 'stopPaychecks', month: '2020-01' },
+    ]) expect(note(c), c.kind).toBeNull();
   });
 });

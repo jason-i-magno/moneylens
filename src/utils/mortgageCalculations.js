@@ -210,6 +210,52 @@ export function buildActualTimeline(payments, startBalance, startDate) {
   return timeline;
 }
 
+// The month a loan is no longer owed: its refinance's first month, else its payoff's, else the one after its last
+// payment. null while it's active.
+export function loanEndMonth(loan, loans, payments) {
+  if (loan.status !== 'paid_off') return null;
+  const refinance = loans.find((l) => l.refinancesLoanId === loan.id);
+  if (refinance) return refinance.startDate.slice(0, 7);
+  return loan.payoffDate ? loan.payoffDate.slice(0, 7) : trajectoryStart(loan, payments.filter((p) => p.loanId === loan.id)).month;
+}
+
+// Every loan's balance added up month by month, for the combined chart. `items`: one per loan with its `end`
+// (loanEndMonth) and timelines ({ date, balance }, by month, starting with the loan amount): `projected` (the original
+// schedule), `actual`, `extrapolated` (the New Trajectory; null without payments) and `withExtra` (null without extra
+// payments). Returns [{ date, projected, actual?, extrapolated?, withExtra? }]: `actual` through the latest payment on
+// any loan (a loan with an older one, or none, counts at its trajectory or schedule from there), the other two from
+// that month on, so the lines meet.
+export function combineTimelines(items) {
+  // The latest balance by `month`; 0 before the first
+  const at = (points, month) => points.reduce((balance, p) => (p.date <= month ? p.balance : balance), 0);
+  const owed = (item, month) => month >= item.projected[0].date && (!item.end || month < item.end);
+  const ahead = (item) => item.extrapolated || item.projected;
+  const months = new Set();
+  let latest = ''; // the latest month with an actual balance
+  for (const item of items) {
+    for (const series of ['projected', 'actual', 'extrapolated', 'withExtra']) {
+      for (const p of item[series] || []) {
+        if (!owed(item, p.date)) continue;
+        months.add(p.date);
+        if (series === 'actual' && p.date > latest) latest = p.date;
+      }
+    }
+  }
+  const hasTrajectory = items.some((i) => i.extrapolated);
+  const hasExtra = items.some((i) => i.withExtra);
+  return [...months].sort().map((date) => {
+    const total = (balance) => Math.round(items.filter((i) => owed(i, date)).reduce((sum, i) => sum + balance(i), 0) * 100) / 100;
+    const current = (i) => (date <= i.actual.at(-1).date ? at(i.actual, date) : at(ahead(i), date));
+    return {
+      date,
+      projected: total((i) => at(i.projected, date)),
+      ...(date <= latest && { actual: total(current) }),
+      ...(date >= latest && hasTrajectory && { extrapolated: total(current) }),
+      ...(date >= latest && hasExtra && { withExtra: total((i) => (i.withExtra && date > i.actual.at(-1).date ? at(i.withExtra, date) : current(i))) }),
+    };
+  });
+}
+
 // A loan's servicers, oldest first: the past ones (`pastServicers`, each serving `until` the day the next
 // one took over), then the current one from the loan's own fields. A servicing transfer changes who
 // collects the payments and the loan number, not the loan.

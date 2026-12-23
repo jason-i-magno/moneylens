@@ -3,7 +3,7 @@
 // reviews the coverage and drafts messages from (server/policiesApi.js).
 import { roundCents } from './transactions';
 import { addMonths, daysBetween, daysInMonth, formatMonth } from './dates';
-import { chargesByMerchant, coversSubscription, detectBills, detectSparseBills, dueBills, merchantKey, otherCharges } from './review';
+import { chargesByMerchant, coversSubscription, detectBills, detectSparseBills, dueBills, isFixedPrice, merchantKey, otherCharges } from './review';
 import { buildBalanceTimeline, buildNetWorthHistory } from './netWorth';
 import { getMonthlyAmount } from './subscriptions';
 import { CATEGORY_MAP, formatCurrency } from '../constants/categories';
@@ -83,7 +83,7 @@ export function recurringCosts(data, today) {
     const monthly = [...byMonth.values()].sort((a, b) => a.date.localeCompare(b.date));
     const now = monthly.at(-1);
     const first = monthly[0];
-    const fixed = monthly.length >= 2 && cents(now.amount) === cents(monthly.at(-2).amount);
+    const fixed = isFixedPrice(monthly.map((t) => t.amount));
     if (list.length > MAX_CHARGES_A_MONTH * monthly.length) continue;
     if (!fixed && !VARYING_BILLS.has(now.category) && !now.isSubscription) continue;
     const amounts = monthly.map((t) => t.amount);

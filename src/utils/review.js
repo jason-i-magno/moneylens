@@ -160,10 +160,18 @@ function dueIn(sub, month) {
   return m === month ? `${month}-${pad(Math.min(day, daysInMonth(month)))}` : null;
 }
 
+// Whether a bill's charges (oldest first) are at a fixed price: the latest two the same, or the latest a new price
+// after two that were the same. A jump to more than double (or under half) is more likely a one-off than a new price.
+export function isFixedPrice(amounts) {
+  const [c, b, a] = amounts.slice(-3).reverse().map(cents);
+  if (b === undefined) return false;
+  return c === b || (a !== undefined && a === b && c <= b * 2 && c * 2 >= b);
+}
+
 // Recurring bills in the 3 months ending with `month`: merchants charged in each of them whose largest charge
 // each month came on about the same day (a mortgage payment, not the extra principal; random visits don't line
-// up). Each with its day of the month (the latest) and its amount: the latest when the two before it were the
-// same (a fixed price, perhaps just changed), else about the average (`varies`).
+// up). Each with its day of the month (the latest) and its amount: the latest for a fixed price, perhaps
+// just changed (isFixedPrice), else about the average (`varies`).
 export function detectBills(transactions, month) {
   const months = [addMonths(month, -2), addMonths(month, -1), month];
   const bills = [];
@@ -173,7 +181,7 @@ export function detectBills(transactions, month) {
     const days = list.map((t) => Number(t.date.slice(8, 10)));
     if (Math.max(...days) - Math.min(...days) > BILL_DAY_SPREAD) continue;
     const last = list[2];
-    const fixed = cents(list[0].amount) === cents(list[1].amount);
+    const fixed = isFixedPrice(list.map((t) => t.amount));
     bills.push({
       key,
       name: displayName(last),
@@ -221,7 +229,7 @@ export function detectSparseBills(transactions, month) {
     const days = list.map((t) => Number(t.date.slice(8, 10)));
     const spread = Math.max(...days) - Math.min(...days);
     if (billLike ? spread > SPARSE_DAY_SPREAD : list.length < 3 || spread > BILL_DAY_SPREAD) continue;
-    const fixed = cents(list.at(-1).amount) === cents(list.at(-2).amount);
+    const fixed = isFixedPrice(amounts);
     bills.push({
       key,
       name: displayName(last),

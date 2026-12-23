@@ -17,7 +17,7 @@ function start() {
     (store) => root.render(
       <React.StrictMode>
         <ErrorBoundary>
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <BrowserRouter>
             <App store={store} />
           </BrowserRouter>
         </ErrorBoundary>
