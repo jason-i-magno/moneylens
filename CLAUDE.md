@@ -36,6 +36,8 @@ npm run preview    # Serve the build locally (with the Bank Sync API)
 
 Run `npm run lint && npm test && npm run build` before calling a change done.
 
+GitHub Actions (`.github/workflows/ci.yml`) runs the same three and `npm audit` on every pull request and on `main`. It uses no secrets and deploys nothing.
+
 ## Design Direction
 
 - **Theme:** Dark UI (`#1A1A1F` background, `#222228` cards, `#E8E4DD` text)
@@ -443,6 +445,7 @@ Always use `makeId(prefix)` from `src/utils/ids.js` (`tx_`, `sub_`, `prop_`, `lo
 ```
 moneylens/
 ├── CLAUDE.md
+├── .github/workflows/ci.yml       # Lint, tests, build and audit on pull requests and main
 ├── BACKLOG.md                     # Bugs and improvements: done and to do
 ├── .env.example                   # Template for .env.local (Plaid and Anthropic keys; gitignored)
 ├── eslint.config.js
