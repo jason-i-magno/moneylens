@@ -12,6 +12,11 @@ describe('removing numbers', () => {
     expect(redactNumbers('Card 1234 5678 9012 3456')).toBe('Card [number removed]');
     expect(redactNumbers('Balance $1,234,567.89 on 2026-11-20 for account ••1234, 1234567.89 total')).toBe('Balance $1,234,567.89 on 2026-11-20 for account ••1234, 1234567.89 total');
     expect(redactNumbers('Member ID 9876543')).toBe('Member ID [number removed]');
+    for (const text of ['SSN 123456789, issued 1990', 'SSN 123 45 6789', 'Card 3712 345678 90123', 'Account 1-234-5678-9012', 'Acct No.123456789', 'SSN123-45-6789', '12345678,87654321']) {
+      expect(redactNumbers(text).replace(' 1990', ''), text).not.toMatch(/\d{2}/);
+      expect(redactNumbers(text), text).toContain('[number removed]');
+    }
+    expect(redactNumbers('Paid $1234567 on 11/20/2026, call 555-010-1234')).toBe('Paid $1234567 on 11/20/2026, call 555-010-1234');
     expect(redactDeep({ a: ['x 1234567', 2], b: { c: '123-45-6789' } })).toEqual({ a: ['x [number removed]', 2], b: { c: '[number removed]' } });
   });
 });

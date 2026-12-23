@@ -66,6 +66,8 @@ export default function Subscriptions({ data, addSubscription, updateSubscriptio
     setModalOpen(true);
   };
 
+  const canSave = form.name.trim() !== '' && parseFloat(form.amount) > 0;
+
   const handleSave = () => {
     const payload = { ...form, amount: parseFloat(form.amount) || 0 };
     if (editing) {
@@ -138,7 +140,7 @@ export default function Subscriptions({ data, addSubscription, updateSubscriptio
         </div>
         <div className="form-group">
           <label>Amount</label>
-          <input type="number" step="0.01" value={form.amount} onChange={set('amount')} placeholder="15.49" />
+          <input type="number" step="0.01" min="0" value={form.amount} onChange={set('amount')} placeholder="15.49" />
         </div>
         <div className="form-group">
           <label>Frequency</label>
@@ -159,7 +161,7 @@ export default function Subscriptions({ data, addSubscription, updateSubscriptio
           <label>Next Bill Date</label>
           <input type="date" value={form.nextDate} onChange={set('nextDate')} />
         </div>
-        <button className="btn-primary" onClick={handleSave}>Save</button>
+        <button className="btn-primary" onClick={handleSave} disabled={!canSave}>Save</button>
       </Modal>
     </div>
   );

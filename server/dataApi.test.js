@@ -74,6 +74,20 @@ describe('data API: saving and loading', () => {
     expect((await request(handler, 'load')).body.data).toEqual(appData(2));
   });
 
+  it("accepts a window's next save when the answers to its earlier ones were lost", async () => {
+    await request(handler, 'save', { baseRev: 0, data: appData(1), savedBy: 'win_a' });
+    await request(handler, 'save', { baseRev: 1, data: appData(2), savedBy: 'win_a' }); // answer lost
+    const again = await request(handler, 'save', { baseRev: 1, data: appData(3), savedBy: 'win_a' }); // lost too
+    expect(again.body.rev).toBe(3);
+    expect((await request(handler, 'save', { baseRev: 1, data: appData(4), savedBy: 'win_a' })).body.rev).toBe(4);
+    expect((await request(handler, 'versions')).body.versions[0]).not.toHaveProperty('savedBy');
+
+    // Not once another window saved in between
+    await request(handler, 'save', { baseRev: 4, data: appData(5), savedBy: 'win_b' });
+    expect((await request(handler, 'save', { baseRev: 3, data: appData(6), savedBy: 'win_a' })).status).toBe(409);
+    expect((await request(handler, 'save', { baseRev: 9, data: appData(6), savedBy: 'win_a' })).status).toBe(409);
+  });
+
   it("refuses data that isn't MoneyLens data or has no base version", async () => {
     expect((await request(handler, 'save', { baseRev: 0, data: { hello: 'world' } })).body.error.code).toBe('BAD_REQUEST');
     expect((await request(handler, 'save', { baseRev: 0, data: [] })).body.error.code).toBe('BAD_REQUEST');

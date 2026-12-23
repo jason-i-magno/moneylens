@@ -243,8 +243,7 @@ export function subscriptionsDue(subscriptions, month, bills) {
   return subscriptions.flatMap((sub) => {
     if (!STEP_MONTHS[sub.frequency] || sub.frequency === 'monthly') return [];
     const date = dueIn(sub, month);
-    const word = merchantKey(sub.name).split(' ')[0];
-    if (!date || (word && bills.some((b) => b.key.includes(word)))) return [];
+    if (!date || bills.some((b) => coversSubscription(b.key, sub))) return [];
     return [{ key: `sub:${sub.id}`, name: sub.name, date, amount: sub.amount, varies: false, category: sub.category, manual: true }];
   });
 }
@@ -310,6 +309,20 @@ export const dueDateIn = (bill, month) => (month < bill.firstDue ? null : `${mon
 // payment by hand lands whenever the user makes it
 export const withoutPaymentsTo = (transactions, dues) => (dues.length ? transactions.filter((tx) => !dues.some((d) => d.isPayment(tx))) : transactions);
 
+// Charges to find recurring bills in: without the payments to `dues` and to any mortgage loan, a paid-off or
+// refinanced one included (its past payments would look like a bill still coming)
+export function otherCharges(transactions, dues, mortgages) {
+  const loans = (mortgages?.loans || []).filter((l) => l.status !== 'active').map((l) => ({ isPayment: matcher(l.paymentKeywords) }));
+  return withoutPaymentsTo(transactions, [...dues, ...loans]);
+}
+
+// Whether a manual subscription is one of the detected bills: its first word is a word of the bill's merchant, or
+// starts one ("Demoflix" and "DEMOFLIXCOM"), but not inside another word ("car" in "healthcare")
+export function coversSubscription(billKey, sub) {
+  const word = merchantKey(sub.name).split(' ')[0];
+  return Boolean(word) && billKey.split(' ').some((w) => w === word || (word.length >= 4 && w.startsWith(word)));
+}
+
 // Bills expected in the month after `month`, by date: the recurring bills of the 3 months ending with `month`
 // (detectBills, leaving out payments to bills with a due date) on their day again, bills every two or three months
 // due then (detectSparseBills), mortgage loans and bills the user set up on their due date, and manual
@@ -317,7 +330,7 @@ export const withoutPaymentsTo = (transactions, dues) => (dues.length ? transact
 export function expectedBills(transactions, subscriptions, month, mortgages, bills = []) {
   const next = addMonths(month, 1);
   const dues = dueBills(mortgages, bills);
-  const others = withoutPaymentsTo(transactions, dues);
+  const others = otherCharges(transactions, dues, mortgages);
   const found = [...detectBills(others, month), ...detectSparseBills(others, month).filter((b) => comesIn(b, next))]
     .map((b) => ({
       key: b.key, name: b.name, amount: b.amount, varies: b.varies, category: b.category, source: b.source,

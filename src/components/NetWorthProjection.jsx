@@ -8,7 +8,7 @@ import { formatCompactCurrency, formatCurrency } from '../constants/categories';
 import { chartTooltipProps } from '../constants/chartTooltip';
 import { currentMonth, formatMonth, formatShortMonth as shortMonth } from '../utils/dates';
 import {
-  RANGE_POINTS, baselineLoans, cashFlowBaseline, changeEffectText, resolveChanges, monthlyPaycheckContribution, projectNetWorth, projectionLoans,
+  RANGE_POINTS, baselineLoans, cashFlowBaseline, changeEffectText, resolveChanges, withoutCountedChanges, monthlyPaycheckContribution, projectNetWorth, projectionLoans,
   projectionMilestones, resolveProjectionSettings,
 } from '../utils/projection';
 
@@ -161,7 +161,10 @@ export default function NetWorthProjection({ accounts, mortgages, transactions, 
     takeHome,
     spending,
     cashCushion,
-    changes,
+    changes: withoutCountedChanges(changes, derived.baseline.monthList, {
+      takeHome: !('takeHome' in draft) && !Number.isFinite(settings.takeHome),
+      spending: !('spending' in draft) && !Number.isFinite(settings.spending),
+    }),
   };
   const expected = projectNetWorth(start, rates);
   const low = projectNetWorth(start, { ...rates, investReturn: rates.investReturn - RANGE_POINTS, homeGrowth: rates.homeGrowth - RANGE_POINTS / 2 });
@@ -267,7 +270,7 @@ export default function NetWorthProjection({ accounts, mortgages, transactions, 
 
   const resetAll = () => {
     setDraft({});
-    onSave({ years: undefined, investReturn: undefined, cashReturn: undefined, homeGrowth: undefined, raise: undefined, inflation: undefined, takeHome: undefined, spending: undefined, cashCushion: undefined, extra: undefined });
+    onSave({ ...Object.fromEntries(RATE_FIELDS.map((f) => [f.key, undefined])), takeHome: undefined, spending: undefined, cashCushion: undefined, extra: undefined });
   };
 
   // Assets that would change: a balance to grow, or contributions coming in (and any already held)

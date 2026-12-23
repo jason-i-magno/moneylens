@@ -1,6 +1,6 @@
 // Bills calendar: the days recurring charges land on in a month: charged already, still to come, or late
 import { addDays, addMonths, daysBetween, daysInMonth } from './dates';
-import { comesIn, detectBills, detectSparseBills, dueBills, dueDateIn, merchantKey, subscriptionsDue, withoutPaymentsTo } from './review';
+import { comesIn, detectBills, detectSparseBills, dueBills, dueDateIn, merchantKey, otherCharges, subscriptionsDue } from './review';
 import { isIncome, isSpending, roundCents, sumAmounts } from './transactions';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -148,7 +148,7 @@ export function billsForMonth(transactions, subscriptions, month, today, account
   const current = today.slice(0, 7);
   const bills = [];
   const dues = dueBills(mortgages, manual);
-  const others = withoutPaymentsTo(transactions, dues);
+  const others = otherCharges(transactions, dues, mortgages);
   const series = [...detectBills(others, addMonths(current, -1)), ...detectSparseBills(others, addMonths(current, -1))];
   for (const bill of series) {
     const { rule } = offDayRule(bill, others, current, accounts);
@@ -234,6 +234,29 @@ const mode = (values) => {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
 };
 
+// The day or two of the month the paydays fall on (28 stands for the last day). One on the last business day before a
+// weekend or holiday may have been moved earlier, so it fits those days too: pay for Sunday the 1st comes on Friday the
+// 30th. Takes the days that fit the most paydays, then the most exactly; two are at least 10 days apart.
+// Returns { days, fits: how many paydays fit }
+function monthDays(paydays, count) {
+  const dayOf = (date) => (Number(date.slice(8, 10)) >= 28 ? 28 : Number(date.slice(8, 10)));
+  const options = paydays.map(({ date }) => {
+    const days = new Set([dayOf(date)]);
+    for (let d = addDays(date, 1); !isBusinessDay(d); d = addDays(d, 1)) days.add(dayOf(d));
+    return { exact: dayOf(date), days };
+  });
+  const pool = [...new Set(options.flatMap((o) => [...o.days]))].sort((a, b) => a - b);
+  const pairs = pool.flatMap((a) => pool.filter((b) => b - a >= 10 && a + 30 - b >= 10).map((b) => [a, b]));
+  const choices = count === 2 && pairs.length ? pairs : pool.map((d) => [d]);
+  let best = null;
+  for (const days of choices) {
+    const fits = options.filter((o) => days.some((d) => o.days.has(d))).length;
+    const exact = options.filter((o) => days.includes(o.exact)).length;
+    if (!best || fits > best.fits || (fits === best.fits && exact > best.exact)) best = { days, fits, exact };
+  }
+  return best;
+}
+
 // The pay schedule from the employer's recent paydays, or null without at least 3 of them. kind: 'weekly' or
 // 'biweekly' (an anchor payday on the usual weekday, stepped by 7 or 14 days), 'semimonthly' (two days of the
 // month; 28 or later means the last day) or 'monthly' (one day). With the payer's key and name and the usual
@@ -251,38 +274,45 @@ export function detectPaySchedule(transactions, today) {
   const amount = roundCents((last4[(last4.length - 1) >> 1] + last4[last4.length >> 1]) / 2);
   const latest = paydays.at(-1).txs.at(-1);
   const base = { key, name: latest.merchantName || latest.name, amount, varies: last4.at(-1) - last4[0] > amount * 0.01 };
+  // The 1st and 15th are often 14 days apart, so twice a month is tried before every two weeks: the same two days of
+  // the month every time, with a longer gap somewhere
+  const twice = gap > 10 && gap <= 20 ? monthDays(paydays.slice(-8), 2) : null;
+  if (twice?.days.length === 2 && twice.fits === Math.min(paydays.length, 8) && gaps.at(-1) >= 15) {
+    return { ...base, kind: 'semimonthly', days: twice.days };
+  }
   if (gap <= 10 || (gap >= 12 && gap <= 16 && new Set(paydays.map((p) => weekday(p.date))).size <= 2)) {
     const day = mode(paydays.slice(-8).map((p) => weekday(p.date)));
     const anchor = [...paydays].reverse().find((p) => weekday(p.date) === day).date;
     return { ...base, kind: gap <= 10 ? 'weekly' : 'biweekly', anchor, every: gap <= 10 ? 7 : 14 };
   }
-  const dayOf = (p) => Math.min(Number(p.date.slice(8, 10)), 28);
-  if (gap <= 20) {
-    const days = paydays.slice(-8).map(dayOf);
-    return { ...base, kind: 'semimonthly', days: [mode(days.filter((d) => d <= 15)), mode(days.filter((d) => d > 15))].filter(Boolean) };
-  }
-  return { ...base, kind: 'monthly', days: [mode(paydays.slice(-6).map(dayOf))] };
+  if (twice) return { ...base, kind: 'semimonthly', days: twice.days };
+  return { ...base, kind: 'monthly', days: monthDays(paydays.slice(-6), 1).days };
 }
 
 // A schedule's paydays in `month`, each moved to the business day before when it falls on a weekend or holiday
-// (`movedFrom`)
+// (`movedFrom`). A payday early in the next month can move back into this one, and one of this month's out of it.
 export function scheduledPaydays(schedule, month) {
+  return [month, addMonths(month, 1)]
+    .flatMap((m) => usualPaydays(schedule, m))
+    .map((usual) => {
+      let date = usual;
+      while (!isBusinessDay(date)) date = addDays(date, -1);
+      return { date, usual };
+    })
+    .filter((p) => p.date.startsWith(month));
+}
+
+function usualPaydays(schedule, month) {
   const first = `${month}-01`;
   const last = `${month}-${pad(daysInMonth(month))}`;
-  let dates;
   if (schedule.every) {
     const start = daysBetween(schedule.anchor, first);
     let d = addDays(schedule.anchor, Math.ceil(start / schedule.every) * schedule.every);
-    dates = [];
+    const dates = [];
     for (; d <= last; d = addDays(d, schedule.every)) dates.push(d);
-  } else {
-    dates = schedule.days.map((day) => `${month}-${pad(day >= 28 ? daysInMonth(month) : day)}`);
+    return dates;
   }
-  return dates.map((usual) => {
-    let date = usual;
-    while (!isBusinessDay(date)) date = addDays(date, -1);
-    return { date, usual };
-  });
+  return schedule.days.map((day) => `${month}-${pad(day >= 28 ? daysInMonth(month) : day)}`);
 }
 
 // The paychecks of `month` as of `today`, by date: each deposit from the employer (status 'received', its real

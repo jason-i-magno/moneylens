@@ -95,7 +95,12 @@ export default function PropertyTax({ data, updatePropertyTax }) {
       return;
     }
     const known = new Set((tax.comps || []).map((c) => `${c.address.toLowerCase()}|${c.saleDate}`));
-    const fresh = found.filter((c) => !known.has(`${c.address.toLowerCase()}|${c.saleDate}`));
+    const fresh = found.filter((c) => {
+      const key = `${c.address.toLowerCase()}|${c.saleDate}`;
+      if (known.has(key)) return false;
+      known.add(key); // also listed twice in the file
+      return true;
+    });
     const base = makeId('comp');
     // Sales outside the window come in switched off; they're kept only to show what was left out
     const added = fresh.map((c, i) => ({ ...c, id: `${base}_${i}`, include: inWindow(c.saleDate, tax) }));
@@ -138,7 +143,10 @@ export default function PropertyTax({ data, updatePropertyTax }) {
     }
   };
 
-  const ready = tax.noticeValue > 0 && counted + evidence.filter((e) => e.inside).length > 0;
+  const hasEvidence = tax.noticeValue > 0 && counted + evidence.filter((e) => e.inside).length > 0;
+  // A letter asking for the notice's value or more would argue against the owner
+  const tooHigh = hasEvidence && requested >= tax.noticeValue;
+  const ready = hasEvidence && !tooHigh;
 
   return (
     <div className="page property-tax">
@@ -316,19 +324,25 @@ export default function PropertyTax({ data, updatePropertyTax }) {
             </button>
           )}
         </div>
-        {!ready && <p className="muted mt-12">Needs the value on the notice and at least one sale or piece of evidence inside the window.</p>}
+        {tooHigh && (
+          <p className="warn-text mt-12">
+            The value to ask for ({whole(requested)}) isn&apos;t below the notice&apos;s ({whole(tax.noticeValue)}), so there&apos;s nothing to protest: these
+            sales don&apos;t support a lower value.
+          </p>
+        )}
+        {!hasEvidence && <p className="muted mt-12">Needs the value on the notice and at least one sale or piece of evidence inside the window.</p>}
         {writing.state === 'error' && <p className="error-text mt-12">{writing.message}</p>}
         {tax.reason && (
           <div className="form-group mt-12">
             <label>Reason (for an online form)</label>
-            <textarea ref={reasonRef} key={`reason:${tax.letterAt}:${tax.reason.length}`} className="letter-text short" defaultValue={tax.reason} onBlur={(e) => e.target.value !== tax.reason && save({ reason: e.target.value })} />
+            <textarea ref={reasonRef} key={`reason:${tax.reason}`} className="letter-text short" defaultValue={tax.reason} onBlur={(e) => e.target.value !== tax.reason && save({ reason: e.target.value })} />
             <button className="btn-icon" onClick={() => copy('reason', reasonRef)}>{copied === 'reason' ? 'Copied' : 'Copy'}</button>
           </div>
         )}
         {tax.letter && (
           <div className="form-group mt-12">
             <label>Letter{tax.letterBy ? ' (written by Claude: check every figure)' : ''}{tax.letterAt ? `, ${shortDate(tax.letterAt)}` : ''}</label>
-            <textarea ref={letterRef} key={`letter:${tax.letterAt}:${tax.letter.length}`} className="letter-text" defaultValue={tax.letter} onBlur={(e) => e.target.value !== tax.letter && save({ letter: e.target.value })} />
+            <textarea ref={letterRef} key={`letter:${tax.letter}`} className="letter-text" defaultValue={tax.letter} onBlur={(e) => e.target.value !== tax.letter && save({ letter: e.target.value })} />
             <button className="btn-icon" onClick={() => copy('letter', letterRef)}>{copied === 'letter' ? 'Copied' : 'Copy'}</button>
           </div>
         )}

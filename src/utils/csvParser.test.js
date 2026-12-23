@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseBalanceHistory } from './csvParser';
+import { detectDateFormat, parseAmount, parseBalanceHistory, parseDate } from './csvParser';
 
 describe('parseBalanceHistory', () => {
   it('reads a date and a balance per row, with or without a header', () => {
@@ -26,5 +26,39 @@ describe('parseBalanceHistory', () => {
 
   it('returns nothing for an empty file', () => {
     expect(parseBalanceHistory('')).toEqual({ balances: [], skipped: [] });
+  });
+});
+
+describe('parseAmount', () => {
+  const amount = (text, amountFormat = 'negative_is_debit') => parseAmount({ a: text }, { amountColumn: 'a', amountFormat });
+  it('reads every way banks write a negative', () => {
+    for (const text of ['-25.00', '(25.00)', '($25.00)', '-$25.00', '$-25.00', '25.00-', '\u221225.00']) {
+      expect(amount(text), text).toEqual({ amount: 25, isDebit: true });
+    }
+    for (const text of ['25', '+25.00', '$ 25.00', '25.00 USD']) expect(amount(text), text).toEqual({ amount: 25, isDebit: false });
+    expect(amount('(1,234.50)', 'positive_is_debit')).toEqual({ amount: 1234.5, isDebit: false });
+    expect(amount('n/a').amount).toBe(0);
+  });
+
+  it('takes the direction from the column when there are two, whatever the sign', () => {
+    const two = (d, c) => parseAmount({ d, c }, { amountFormat: 'two_columns', debitColumn: 'd', creditColumn: 'c' });
+    expect(two('-25.00', '')).toEqual({ amount: 25, isDebit: true });
+    expect(two('25.00', '0.00')).toEqual({ amount: 25, isDebit: true });
+    expect(two('', '10')).toEqual({ amount: 10, isDebit: false });
+  });
+});
+
+describe('parseDate', () => {
+  it("refuses days that don't exist", () => {
+    expect(parseDate('13/05/2026', 'MM/DD/YYYY')).toBeNull();
+    expect(parseDate('02/30/2026', 'MM/DD/YYYY')).toBeNull();
+    expect(parseDate('02/29/2028', 'MM/DD/YYYY')).toBe('2028-02-29');
+  });
+
+  it('reads two-digit years and dates with a time', () => {
+    expect(parseDate('3/8/26', 'MM/DD/YYYY')).toBe('2026-03-08');
+    expect(parseDate('2026-03-08 14:05:00', 'YYYY-MM-DD')).toBe('2026-03-08');
+    expect(detectDateFormat(['2026-03-08T14:05:00Z'])).toBe('YYYY-MM-DD');
+    expect(detectDateFormat(['3/8/26', '18/3/26'])).toBe('DD/MM/YYYY');
   });
 });

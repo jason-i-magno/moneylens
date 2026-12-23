@@ -209,8 +209,11 @@ function createServerStore(remote) {
     stateListeners.forEach((fn) => fn(next));
   };
 
+  // A save can reach the server while its answer is lost (a timeout, a dropped connection). This window's own id
+  // lets the server see that the newer version is this window's too, so the retry isn't a conflict.
+  const savedBy = `win_${Date.now()}_${Math.random().toString(36).slice(2)}`;
   const saver = createSaver({
-    request: dataRequest,
+    request: (action, body) => dataRequest(action, { ...body, savedBy }),
     rev: remote.rev,
     onState: (next) => {
       setState(next);

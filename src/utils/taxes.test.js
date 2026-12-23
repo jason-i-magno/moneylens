@@ -47,12 +47,12 @@ describe('wages and withholding', () => {
 
   it('projects the latest pay stub over the paydays left in the year', () => {
     const data = { ...empty(), taxes: { documents: [{ ...stub, payDate: '2026-11-13', wages: 98000 }, stub] } };
-    expect(wagesFor(data, 2026, '2026-11-28')).toEqual({ from: 'paystub', payDate: '2026-11-20', paychecksLeft: 5, wages: 110000, federalWithheld: 13200, stateWithheld: 4400 });
+    expect(wagesFor(data, 2026, '2026-11-28')).toEqual({ from: 'paystub', payDate: '2026-11-20', paychecksLeft: 5, paychecksToCome: 4, wages: 110000, federalWithheld: 13200, stateWithheld: 4400 });
   });
 
   it('counts paydays from the deposits when the stub does not say how often, and asks when neither does', () => {
     const deposits = ['2026-10-23', '2026-10-30', '2026-11-06', '2026-11-13', '2026-11-20'].map((date, i) => ({ id: `p${i}`, name: 'EXAMPLE EMPLOYER PAYROLL', date, amount: 1500, type: 'credit', category: 'salary' }));
-    expect(paychecksAfter({ ...stub, payFrequency: 'unknown' }, 2026, deposits, '2026-11-28')).toBe(5);
+    expect(paychecksAfter({ ...stub, payFrequency: 'unknown' }, 2026, deposits, '2026-11-28')).toBe(6); // January 1's comes on December 31
     expect(paychecksAfter({ ...stub, payFrequency: 'unknown' }, 2026, [], '2026-11-28')).toBeNull();
     expect(paychecksAfter({ ...stub, payFrequency: 'semimonthly', payDate: '2026-11-15' }, 2026, [], '2026-11-28')).toBe(3);
     expect(paychecksAfter({ ...stub, payFrequency: 'monthly', payDate: '2026-10-31' }, 2026, [], '2026-11-28')).toBe(2);
@@ -68,7 +68,7 @@ describe('wages and withholding', () => {
 describe('interest and mortgage interest', () => {
   it('projects interest deposits to the end of the year until 1099-INTs come in', () => {
     const data = { ...empty(), transactions: [{ id: 'i1', name: 'INTEREST PAID', date: '2026-06-30', amount: 91, type: 'credit', category: 'interest' }] };
-    expect(investmentIncomeFor(data, 2026, '2026-07-01')).toMatchObject({ interest: 182.5, interestFrom: 'deposits, projected' });
+    expect(investmentIncomeFor(data, 2026, '2026-07-01')).toMatchObject({ interest: 182, interestFrom: 'deposits, projected' });
     const withForm = { ...data, taxes: { documents: [{ form: '1099-INT', year: 2026, payer: 'Example Bank', interest: 150, treasuryInterest: 20 }] } };
     expect(investmentIncomeFor(withForm, 2026, '2026-07-01')).toMatchObject({ interest: 150, treasuryInterest: 20, interestFrom: 'forms' });
   });
@@ -123,7 +123,8 @@ describe('the estimate', () => {
     data.taxes.years[2026].stateRate = 4.25;
     const est = taxEstimate(data, 2026, '2026-11-28');
     expect(est.wages).toMatchObject({ from: 'paystub', paychecksLeft: 5, wages: 150000, federalWithheld: 15500 });
-    expect(est.w4).toEqual({ paychecksLeft: 5, federal: Math.round(-est.federal.balance / 5), state: Math.round(-est.state.balance / 5) });
+    // One of the 5 since the stub has gone by, so 4 are left to change
+    expect(est.w4).toEqual({ paychecksLeft: 4, federal: Math.round(-est.federal.balance / 4), state: Math.round(-est.state.balance / 4) });
     expect(est.federal.balance).toBeLessThan(0);
     expect(est.state).toMatchObject({ rate: 0.0425, rateSet: true });
   });
@@ -209,5 +210,50 @@ describe('the timeline', () => {
     expect(taxTimeline(noStudent, 2026).at(-1)).toMatchObject({ year: 2044, kind: 'status', who: 'Your dependent' });
     const twoKids = { filingStatus: 'hoh', dependents: [{ id: 'a', birthYear: 2025 }, { id: 'b', birthYear: 2028 }] };
     expect(taxTimeline(twoKids, 2026).filter((e) => e.year === 2044).map((e) => e.kind)).toEqual(['dependent']);
+  });
+});
+
+describe('early in the year and at the edges', () => {
+  const interest = (list, today) => investmentIncomeFor({ ...empty(), transactions: list.map(([date, amount], i) => ({ id: `n${i}`, name: 'INTEREST', date, amount, type: 'credit', category: 'interest' })) }, Number(today.slice(0, 4)), today).interest;
+
+  it("doesn't blow up one deposit into a year of them", () => {
+    expect(interest([['2027-01-01', 100]], '2027-01-02')).toBe(1200);
+    expect(interest([['2026-11-30', 50], ['2026-12-31', 70], ['2027-01-01', 5]], '2027-01-20')).toBe(720); // last year's average month
+    expect(interest([['2026-01-31', 100], ['2026-02-28', 100]], '2026-03-30')).toBe(1200);
+    expect(interest([['2026-01-31', 100]], '2026-12-31')).toBe(100);
+  });
+
+  const mortgage = (payments, today) => mortgageInterestFor({ ...empty(), mortgages: { properties: [], loans: [{ id: 'l1', status: 'active' }], payments: payments.map(([date, amount]) => ({ loanId: 'l1', date, interest: amount })) } }, Number(today.slice(0, 4)), today);
+  it("projects mortgage interest from last year's statement, and past a payment that was all principal", () => {
+    expect(mortgage([['2026-12-01', 1000]], '2027-01-20')).toMatchObject({ amount: 12000, from: 'statements, projected' });
+    expect(mortgage([['2026-06-01', 1000], ['2026-06-15', 0]], '2026-07-01')).toMatchObject({ amount: 7000, projected: 6000 });
+  });
+
+  const gifts = (charity, year, extra = {}) => taxEstimate({ ...empty(), taxes: { profile: { filingStatus: 'single' }, years: { [year]: { wages: 90000, charity, ...extra } } } }, year, `${year + 1}-02-01`);
+  it("counts gifts by each year's rules", () => {
+    const standard = taxRulesFor(2026, 'single').standard;
+    expect(gifts(2000, 2026).taxable).toBe(90000 - standard - 1000);
+    expect(gifts(300, 2026).taxable).toBe(90000 - standard - 300);
+    expect(gifts(2000, 2025).taxable).toBe(90000 - taxRulesFor(2025, 'single').standard);
+    // Itemizing: what's over 0.5% of 90,000
+    expect(gifts(2000, 2026, { otherItemized: 30000 }).deduction).toMatchObject({ itemizes: true, amount: 31550, charityNonItemizer: 0 });
+  });
+
+  it('halves the dependent care limit when married filing separately', () => {
+    const est = { year: 2026, status: 'mfs', wages: { from: 'w2' }, dependents: [{ under13: true }], federal: { marginalRate: 0.22 }, state: null };
+    expect(dependentCareSavings(est).limit).toBe(3750);
+    expect(dependentCareSavings({ ...est, status: 'mfj' }).limit).toBe(7500);
+  });
+
+  it("doesn't take one bank's form for another's", () => {
+    const received = (payer, account = 'US Bank Checking') => expectedForms({
+      ...empty(),
+      netWorth: { accounts: [{ id: 'a1', name: account, linkedBankProfile: 'src' }], snapshots: [] },
+      transactions: [{ id: 't', name: 'INTEREST', date: '2026-03-31', amount: 50, type: 'credit', category: 'interest', importedFrom: 'src' }],
+      taxes: { documents: [{ form: '1099-INT', year: 2026, payer }] },
+    }, 2026).find((f) => f.form === '1099-INT').received;
+    expect(received('Demo Savings Bank')).toBe(false);
+    expect(received('U.S. Bank National Association')).toBe(true);
+    expect(received('Demobank NA', 'Demo Savings')).toBe(true);
   });
 });

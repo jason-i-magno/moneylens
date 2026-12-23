@@ -14,7 +14,7 @@ function guessColumn(headers, pattern, fallbackIndex) {
 }
 
 function detectForColumn(rows, column) {
-  return detectDateFormat(rows.slice(0, 20).map((r) => r[column]));
+  return detectDateFormat(rows.map((r) => r[column]));
 }
 
 // rows: parsed CSV rows, used to detect the date format of whichever column is mapped as the date.

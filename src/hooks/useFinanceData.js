@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { createDefaultData, migrateData } from '../utils/migrate';
+import { createDefaultData, isBackup, migrateData } from '../utils/migrate';
 import { makeId } from '../utils/ids';
 import { todayISO } from '../utils/dates';
 import { applySyncResult, removePlaidItem as removeItem, setPlaidItemError as setItemError } from '../utils/plaidSync';
@@ -477,7 +477,7 @@ export function useFinanceData(store) {
     } catch {
       return false;
     }
-    if (!imported || typeof imported !== 'object' || Array.isArray(imported)) return false;
+    if (!isBackup(imported)) return false;
     await replaceData(migrateData(imported), 'Imported a backup');
     return true;
   }, [replaceData]);

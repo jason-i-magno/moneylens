@@ -83,7 +83,7 @@ function parseLakeview(text) {
     });
   }
 
-  if (paymentRows.length === 0) return null;
+  if (paymentRows.length === 0 || !balance) return null;
 
   // Take the primary payment row (use the last one if multiple regular payments)
   const primary = paymentRows[paymentRows.length - 1];
@@ -92,7 +92,7 @@ function parseLakeview(text) {
   return {
     statementDate: statementDate ? parseMmDdYyyy(statementDate[1]) : null,
     loanNumber: loanNumber ? loanNumber[1] : null,
-    balanceAfter: balance ? parseNum(balance[1]) : 0,
+    balanceAfter: parseNum(balance[1]),
     interestRate: rate ? parseFloat(rate[1]) : null,
     payment: {
       date: primary.date,
@@ -100,9 +100,9 @@ function parseLakeview(text) {
       principal: primary.principal,
       interest: primary.interest,
       extraPrincipal: totalExtra,
-      balanceAfter: balance ? parseNum(balance[1]) : 0,
+      balanceAfter: parseNum(balance[1]),
       statementDate: statementDate ? parseMmDdYyyy(statementDate[1]) : null,
-      escrow: 0,
+      escrow: Math.max(0, roundCents(primary.total - primary.principal - primary.interest)), // what's left of the payment
     },
   };
 }
@@ -123,14 +123,14 @@ function parseRocket(text) {
   const lastPaidEscrow = text.match(/Last\s*Paid[\s\S]*?Escrow[^:$]*:\s*\$([\d,]+\.\d{2})/i);
   const totalPaid = text.match(/Last\s*Paid[\s\S]*?Total\s*Paid:\s*\$([\d,]+\.\d{2})/i);
 
-  if (!lastPaidSection || !balance) return null;
+  if (!lastPaidSection || !balance || !dueDate) return null; // without the due date, no month to file it under
 
   // "Amount Due" can include escrow, so the loan's own P&I is preferred when splitting
   // principal into scheduled vs. extra (see splitRocketPrincipal, applied after loan matching)
   const amountDue = text.match(/Amount\s*Due:\s*\$?([\d,]+\.\d{2})/);
 
   // forMonth: the month before the due date
-  const forMonth = dueDate ? addMonths(`${dueDate[3]}-${dueDate[1]}`, -1) : null;
+  const forMonth = addMonths(`${dueDate[3]}-${dueDate[1]}`, -1);
 
   // Each payment's principal: all of a principal payment; what's left of a regular payment after the
   // period's interest, escrow and fees. Used only when the rows add up to the period's Total Paid.
@@ -157,7 +157,7 @@ function parseRocket(text) {
     amountDue: amountDue ? parseNum(amountDue[1]) : null,
     payment: {
       // The regular payment's date; without the rows, the first of the forMonth (approximation)
-      date: complete && regular ? regular.date : forMonth ? `${forMonth}-01` : null,
+      date: complete && regular ? regular.date : `${forMonth}-01`,
       forMonth,
       principal: roundCents(principal - extra), // without the rows, the total principal until split
       interest: parseNum(lastPaidSection[2]),
@@ -368,6 +368,7 @@ export async function parseBankStatementPdfs(files) {
       results.push({
         fileName: file.name,
         bank: parsed.bank,
+        accountType: parsed.accountType,
         parsed: true,
         accountName,
         snapshot: {

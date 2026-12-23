@@ -91,6 +91,22 @@ describe('findDuplicates', () => {
     expect(dup.isDuplicate).toBe(true);
     expect(fresh.isDuplicate).toBe(false);
   });
+
+  it("doesn't take a refund for its purchase on the same day", () => {
+    const [refund] = findDuplicates(
+      [{ date: '2026-01-02', amount: 20, description: 'Corner Market', isDebit: false }],
+      [{ date: '2026-01-02', amount: 20, name: 'Corner Market', type: 'debit' }],
+    );
+    expect(refund.isDuplicate).toBe(false);
+  });
+
+  it('matches overlapping files of one account, but not alike rows of one file or of two accounts', () => {
+    const row = (fileIndex, profileId = 'bank_a') => ({ fileIndex, profileId, date: '2026-01-02', amount: 4, description: 'Coffee', isDebit: true });
+    const marks = (rows) => findDuplicates(rows, []).map((r) => r.isDuplicate);
+    expect(marks([row(0), row(0)])).toEqual([false, false]);
+    expect(marks([row(0), row(0), row(1), row(1), row(1)])).toEqual([false, false, true, true, false]);
+    expect(marks([row(0), row(1, 'bank_b')])).toEqual([false, false]);
+  });
 });
 
 describe('makeId', () => {

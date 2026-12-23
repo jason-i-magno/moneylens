@@ -4,7 +4,7 @@ import EmptyState from '../components/EmptyState';
 import { BUILTIN_BANK_PROFILES } from '../constants/bankProfiles';
 import { openPlaidLink, plaidRequest } from '../utils/plaidClient';
 import {
-  buildPlaidItem, defaultTargets, describePlaidAccount, earliestImportedDate, latestImportedDate, plaidSourceId,
+  buildPlaidItem, defaultTargets, describePlaidAccount, earliestImportedDate, latestImportedDate, plaidSourceId, previousSources,
 } from '../utils/plaidSync';
 
 const TRIAL_LIMIT = 10;
@@ -48,6 +48,8 @@ export default function BankSync({ data, finance, plaidSync }) {
     () => new Set(items.flatMap((i) => i.accounts.map((a) => a.target)).filter(Boolean)),
     [items]
   );
+
+  const previous = useMemo(() => previousSources(data), [data]);
 
   const ready = server.state === 'ready';
   const serverIds = new Set(server.items.map((i) => i.itemId));
@@ -158,6 +160,7 @@ export default function BankSync({ data, finance, plaidSync }) {
           transactions={data.transactions}
           profiles={profiles}
           takenTargets={takenTargets}
+          previous={previous}
           busy={busy}
           onStart={handleStart}
           onDisconnect={() => handleDisconnect(s.itemId, server.env)}
@@ -258,7 +261,7 @@ function ServerStatus({ server }) {
   );
 }
 
-function AccountSetup({ serverItem, env, transactions, profiles, takenTargets, busy, onStart, onDisconnect }) {
+function AccountSetup({ serverItem, env, transactions, profiles, takenTargets, previous, busy, onStart, onDisconnect }) {
   const [accounts, setAccounts] = useState(null);
   const [choices, setChoices] = useState({}); // accountId → target the user picked
   const [error, setError] = useState('');
@@ -275,8 +278,8 @@ function AccountSetup({ serverItem, env, transactions, profiles, takenTargets, b
   }, [itemId]);
 
   const defaults = useMemo(
-    () => (accounts ? defaultTargets(accounts, { institutionName, env, takenTargets }) : {}),
-    [accounts, institutionName, env, takenTargets]
+    () => (accounts ? defaultTargets(accounts, { institutionName, env, takenTargets, previous }) : {}),
+    [accounts, institutionName, env, takenTargets, previous]
   );
   const chosen = Object.fromEntries((accounts || []).map((a) => [a.id, a.id in choices ? choices[a.id] : defaults[a.id]]));
   const used = Object.values(chosen).filter(Boolean);
@@ -309,6 +312,7 @@ function AccountSetup({ serverItem, env, transactions, profiles, takenTargets, b
             <select value={target} onChange={(e) => setChoices((c) => ({ ...c, [a.id]: e.target.value || null }))}>
               <option value="">Don&apos;t sync</option>
               <option value={plaidSourceId(a.id)}>New account in MoneyLens</option>
+              {env === 'production' && previous.map((s) => <option key={s.target} value={s.target}>Continue {s.name} (connected before)</option>)}
               {env === 'production' && profileEntries.map(([id, p]) => (
                 <option key={id} value={id} disabled={takenTargets.has(id)}>Continue {p.name}</option>
               ))}

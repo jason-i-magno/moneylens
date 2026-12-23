@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { migrateData, dedupeIds, SCHEMA_VERSION } from './migrate';
+import { createDefaultData, isBackup, migrateData, dedupeIds, SCHEMA_VERSION } from './migrate';
 
 const v1 = () => ({
   monthlyIncome: 5000,
@@ -83,5 +83,15 @@ describe('dedupeIds', () => {
   it('renames later duplicates without colliding with existing IDs', () => {
     const result = dedupeIds([{ id: 'x' }, { id: 'x' }, { id: 'x_1' }]);
     expect(result.map((r) => r.id)).toEqual(['x', 'x_2', 'x_1']);
+  });
+});
+
+describe('isBackup', () => {
+  it("takes the app's own data of any version, not other JSON", () => {
+    expect(isBackup(createDefaultData())).toBe(true);
+    expect(isBackup(v1())).toBe(true);
+    // The Mortgage page's export: filling in the rest would replace everything with empty data
+    expect(isBackup({ version: 1, properties: [], loans: [], payments: [] })).toBe(false);
+    for (const other of [null, [], {}, 'x', { transactions: 'x' }]) expect(isBackup(other)).toBe(false);
   });
 });

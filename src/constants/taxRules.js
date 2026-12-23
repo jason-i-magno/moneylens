@@ -44,8 +44,14 @@ export const CHILD_CREDIT = {
   earnedFloor: 2500, // the refundable part: 15% of earned income over this
   earnedRate: 0.15,
 };
-// Dependent care FSA: the most that can come out of pay before tax, per household
+// Dependent care FSA: the most that can come out of pay before tax, per household (half when
+// married filing separately)
 export const DEPENDENT_CARE_FSA = { 2025: 5000, 2026: 7500 };
+// Charitable gifts from 2026 on (P.L. 119-21, sections 70424 and 70425): itemizing, only what's over 0.5% of income
+// counts; without itemizing, cash gifts up to a limit come off taxable income
+const CHARITY_CHANGE_YEAR = 2026;
+const CHARITY_FLOOR_RATE = 0.005;
+const CHARITY_NON_ITEMIZER = { single: 1000, hoh: 1000, mfj: 2000, mfs: 1000 };
 // Employee Social Security and Medicare, which pre-tax dependent care money also skips
 export const FICA_RATE = 0.0765;
 
@@ -79,5 +85,7 @@ export function taxRulesFor(year, status) {
     saltCap: mfs ? r.saltCap / 2 : r.saltCap,
     saltPhaseDownFrom: mfs ? r.saltPhaseDownFrom / 2 : r.saltPhaseDownFrom,
     saltFloor: mfs ? SALT_FLOOR / 2 : SALT_FLOOR,
+    charityFloorRate: year >= CHARITY_CHANGE_YEAR ? CHARITY_FLOOR_RATE : 0,
+    charityNonItemizer: year >= CHARITY_CHANGE_YEAR ? CHARITY_NON_ITEMIZER[status] : 0,
   };
 }

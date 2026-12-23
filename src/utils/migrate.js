@@ -56,6 +56,10 @@ export function dedupeIds(items, isPreferred = () => false) {
   });
 }
 
+// A MoneyLens backup, not some other JSON file (like the Mortgage page's own export, which would otherwise
+// be filled in with empty defaults and replace everything). Every version has had a transactions list.
+export const isBackup = (raw) => !!raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.transactions);
+
 export function migrateData(raw) {
   const base = createDefaultData();
   const data = {

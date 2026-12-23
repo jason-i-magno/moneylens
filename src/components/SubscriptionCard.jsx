@@ -21,7 +21,7 @@ export default function SubscriptionCard({ subscription, onEdit, onDelete }) {
       <div className="sub-info">
         <span className="sub-name">{name}</span>
         <span className="sub-meta">
-          {cat.name} &middot; Next: {nextDate}
+          {cat.name}{nextDate && ` · Next: ${nextDate}`}
         </span>
       </div>
       <div className="sub-amounts">

@@ -2,7 +2,7 @@
 // sales window the assessor has to use, next to the value on the notice. The rules (appraisal date, sales window,
 // deadline, how long a value lasts) differ by place, so they're settings on the property (property.tax).
 import Papa from 'papaparse';
-import { daysBetween } from './dates';
+import { daysBetween, daysInMonth } from './dates';
 
 const DAYS_PER_MONTH = 365.25 / 12;
 // A comparable whose size or age is this far from the home's is flagged as a weaker comparison
@@ -109,16 +109,22 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 const pad = (n) => String(n).padStart(2, '0');
 
 // A sale date as YYYY-MM-DD from the forms listings and assessors use: 2025-03-14, 3/14/2025, March-14-2025,
-// Mar 14, 2025. null when it isn't one.
+// 14-Mar-2025, Mar 14, 2025. null when it isn't one, or the day doesn't exist.
+function realDate(year, month, day) {
+  const m = `${year}-${pad(month)}`;
+  return Number(month) >= 1 && Number(month) <= 12 && Number(day) >= 1 && Number(day) <= daysInMonth(m) ? `${m}-${pad(day)}` : null;
+}
 export function parseSaleDate(text) {
   const s = String(text || '').trim();
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
-  if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${pad(m[1])}-${pad(m[2])}`;
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) return realDate(m[1], m[2], m[3]);
+  m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})(?:\s.*)?$/); // a time can follow
+  if (m) return realDate(m[3].length === 2 ? `20${m[3]}` : m[3], m[1], m[2]);
+  m = s.match(/^(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s,]+(\d{4})$/);
+  if (m && MONTHS.includes(m[2].slice(0, 3).toLowerCase())) return realDate(m[3], MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, m[1]);
   m = s.match(/^([A-Za-z]{3,9})[-\s.]+(\d{1,2}),?[-\s]+(\d{4})$/);
   const month = m && MONTHS.indexOf(m[1].slice(0, 3).toLowerCase());
-  if (m && month >= 0) return `${m[3]}-${pad(month + 1)}-${pad(m[2])}`;
+  if (m && month >= 0) return realDate(m[3], month + 1, m[2]);
   return null;
 }
 
@@ -129,23 +135,25 @@ const COLUMNS = {
   address: [/^address$/, /situs/, /property address/, /street address/, /^location$/, /address/],
   saleDate: [/sold date/, /sale date/, /date sold/, /^sold$/, /date of sale/, /^date$/],
   price: [/sale price/, /sold price/, /^price$/, /sales? amount/, /price/],
-  sqft: [/square feet/, /sq\.? ?ft/, /living area/, /above grade/, /finished/, /sqft/, /area/],
+  sqft: [/living area/, /above grade/, /square feet/, /sq\.? ?ft/, /finished/, /sqft/, /area/],
   beds: [/^beds?$/, /bedrooms?/],
   baths: [/^baths?$/, /bathrooms?/],
   yearBuilt: [/year built/, /yr built/, /built/],
 };
 
+// Headers that look like a field's but aren't it: a price per square foot, a lot's or basement's size
+const NOT_COLUMNS = { price: /\bper\b|\/|sq/, sqft: /\$|\bper\b|price|lot|land|basement|garage/ };
+
 // Comparable sales from a CSV: columns found by their headers. Rows without a sale date, price or address are
 // skipped (listing exports add a notice row). Returns { comps, skipped, columns: which header each field came from }
 export function parseCompsCsv(text) {
-  const { data, meta } = Papa.parse(String(text || '').trim(), { header: true, skipEmptyLines: true });
-  const headers = (meta.fields || []).map((h) => h.trim());
+  const { data, meta } = Papa.parse(String(text || '').trim(), { header: true, skipEmptyLines: true, transformHeader: (h) => h.trim() });
+  const headers = meta.fields || [];
   const used = new Set();
   const columns = {};
   for (const [field, patterns] of Object.entries(COLUMNS)) {
     for (const re of patterns) {
-      // a price per square foot column isn't the size
-      const hit = headers.find((h) => !used.has(h) && re.test(h.toLowerCase()) && !(field === 'sqft' && /\$|per /.test(h.toLowerCase())));
+      const hit = headers.find((h) => !used.has(h) && re.test(h.toLowerCase()) && !NOT_COLUMNS[field]?.test(h.toLowerCase()));
       if (hit) {
         columns[field] = hit;
         used.add(hit);
@@ -153,7 +161,7 @@ export function parseCompsCsv(text) {
       }
     }
   }
-  const cell = (row, field) => (columns[field] ? String(row[columns[field]] ?? row[` ${columns[field]}`] ?? '').trim() : '');
+  const cell = (row, field) => (columns[field] ? String(row[columns[field]] ?? '').trim() : '');
   const comps = [];
   let skipped = 0;
   for (const row of data) {

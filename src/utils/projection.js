@@ -78,8 +78,21 @@ export function cashFlowBaseline(transactions, loans, month, count = 12) {
     spending: Math.max(0, spending) / n,
     mortgage: mortgage / n,
     months: months.size,
+    monthList: [...months].sort(),
     estimatedMortgage: unmatched.length > 0,
   };
+}
+
+// A change that began during the months the baseline averages is partly in that average already: only the share of
+// those months before it began is still to come (all of it for a change after them, none for an old one).
+// `derived` says which figures come from the baseline; one the user typed is taken as it is.
+export function withoutCountedChanges(changes, monthList, derived) {
+  const fromBaseline = { takeHome: derived.takeHome, payRaise: derived.takeHome, income: derived.takeHome, spending: derived.spending };
+  return changes.map((c) => {
+    if (!fromBaseline[c.kind] || !monthList.length) return c;
+    const share = monthList.filter((m) => m < c.month).length / monthList.length;
+    return share === 1 ? c : { ...c, amount: c.amount * share };
+  });
 }
 
 // Paycheck contributions (see paycheckContributions) as a monthly amount: the account's amount times its

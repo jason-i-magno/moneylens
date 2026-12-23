@@ -1,11 +1,23 @@
 import Papa from 'papaparse';
+import { daysInMonth } from './dates';
 
+const isoDate = (year, month, day) => `${year.length === 2 ? `20${year}` : year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+
+const SLASHED = /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/;
+
+// Years can have two digits (3/18/26), and a YYYY-MM-DD date can have a time after it
 const DATE_FORMATS = [
-  { label: 'MM/DD/YYYY', regex: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, parse: (m) => `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` },
-  { label: 'YYYY-MM-DD', regex: /^(\d{4})-(\d{2})-(\d{2})$/, parse: (m) => `${m[1]}-${m[2]}-${m[3]}` },
-  { label: 'MM-DD-YYYY', regex: /^(\d{1,2})-(\d{1,2})-(\d{4})$/, parse: (m) => `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` },
-  { label: 'DD/MM/YYYY', regex: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, parse: (m) => `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` },
+  { label: 'MM/DD/YYYY', regex: SLASHED, parse: (m) => isoDate(m[3], m[1], m[2]) },
+  { label: 'YYYY-MM-DD', regex: /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/, parse: (m) => isoDate(m[1], m[2], m[3]) },
+  { label: 'MM-DD-YYYY', regex: /^(\d{1,2})-(\d{1,2})-(\d{4}|\d{2})$/, parse: (m) => isoDate(m[3], m[1], m[2]) },
+  { label: 'DD/MM/YYYY', regex: SLASHED, parse: (m) => isoDate(m[3], m[2], m[1]) },
 ];
+
+// Whether a 'YYYY-MM-DD' string is a day that exists (not month 13 or February 30)
+function isRealDate(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(date.slice(0, 7)) && y > 0;
+}
 
 export function parseCSVFile(file) {
   return new Promise((resolve, reject) => {
@@ -23,10 +35,9 @@ export function detectDateFormat(samples) {
   const values = samples.map((s) => (s || '').trim()).filter(Boolean);
   if (values.length === 0) return 'MM/DD/YYYY';
 
-  const slashed = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-  if (values.every((v) => slashed.test(v))) {
+  if (values.every((v) => SLASHED.test(v))) {
     // MM/DD and DD/MM share a shape; a first number over 12 can only be a day
-    const firstOver12 = values.some((v) => Number(v.match(slashed)[1]) > 12);
+    const firstOver12 = values.some((v) => Number(v.match(SLASHED)[1]) > 12);
     return firstOver12 ? 'DD/MM/YYYY' : 'MM/DD/YYYY';
   }
 
@@ -42,33 +53,39 @@ export function parseDate(dateStr, format) {
   const fmt = DATE_FORMATS.find((f) => f.label === format) || DATE_FORMATS[0];
   const match = dateStr.trim().match(fmt.regex);
   if (!match) return null;
-  return fmt.parse(match);
+  const date = fmt.parse(match);
+  return isRealDate(date) ? date : null;
 }
+
+// "$1,234.50" → 1234.5; "(25)", "-$25" and "25.00-" → -25; null when it isn't a number
+function parseMoney(text) {
+  const s = (text || '').replace(/[$,\s]/g, '').replace(/[\u2212\u2013]/g, '-'); // minus signs that aren't hyphens
+  const bare = s.replace(/^\((.*)\)$/, '$1').replace(/^(.*\d\.?)-$/, '$1');
+  const n = Number(bare);
+  if (!bare || !Number.isFinite(n)) return null;
+  return bare === s ? n : -Math.abs(n);
+}
+
+// Like parseMoney, but reads past text after the number ("25.00 USD"), and 0 when there is none
+const parseCell = (text) => parseMoney(text) ?? (parseFloat((text || '').replace(/[$,]/g, '')) || 0);
 
 export function parseAmount(row, config) {
   const { amountColumn, amountFormat, debitColumn, creditColumn } = config;
 
   if (amountFormat === 'two_columns') {
-    const debit = parseFloat((row[debitColumn] || '').replace(/[,$]/g, '')) || 0;
-    const credit = parseFloat((row[creditColumn] || '').replace(/[,$]/g, '')) || 0;
+    // The column says the direction; some banks also write debits as negatives
+    const debit = Math.abs(parseCell(row[debitColumn]));
+    const credit = Math.abs(parseCell(row[creditColumn]));
     return { amount: debit || credit, isDebit: debit > 0 };
   }
 
-  const raw = parseFloat((row[amountColumn] || '').replace(/[,$]/g, '')) || 0;
+  const raw = parseCell(row[amountColumn]);
 
   if (amountFormat === 'negative_is_debit') {
     return { amount: Math.abs(raw), isDebit: raw < 0 };
   }
   // positive_is_debit
   return { amount: Math.abs(raw), isDebit: raw > 0 };
-}
-
-// "$1,234.50" → 1234.5, "(25)" → -25; null when it isn't a number
-function parseMoney(text) {
-  const s = (text || '').replace(/[$,\s]/g, '');
-  const negative = /^\(.*\)$/.test(s);
-  const n = Number(negative ? s.slice(1, -1) : s);
-  return s && Number.isFinite(n) ? (negative ? -n : n) : null;
 }
 
 const looksLikeDate = (text) => DATE_FORMATS.some((f) => f.regex.test((text || '').trim()));

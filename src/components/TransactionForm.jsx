@@ -18,6 +18,9 @@ export default function TransactionForm({ transaction, onSave, accounts = [] }) 
   const options = legacy ? [...choices, legacy] : choices;
   const isTransfer = form.category === 'transfers';
 
+  // Without a date a transaction is in no month, so no page would list it again
+  const canSave = form.name.trim() !== '' && parseFloat(form.amount) > 0 && form.date !== '';
+
   const handleSave = () => onSave({
     ...form,
     amount: parseFloat(form.amount) || 0,
@@ -32,7 +35,7 @@ export default function TransactionForm({ transaction, onSave, accounts = [] }) 
       </div>
       <div className="form-group">
         <label>Amount</label>
-        <input type="number" step="0.01" value={form.amount} onChange={set('amount')} placeholder="25.00" />
+        <input type="number" step="0.01" min="0" value={form.amount} onChange={set('amount')} placeholder="25.00" />
       </div>
       <div className="form-group">
         <label>Category</label>
@@ -57,7 +60,7 @@ export default function TransactionForm({ transaction, onSave, accounts = [] }) 
         <label>Date</label>
         <input type="date" value={form.date} onChange={set('date')} />
       </div>
-      <button className="btn-primary" onClick={handleSave}>Save</button>
+      <button className="btn-primary" onClick={handleSave} disabled={!canSave}>Save</button>
     </>
   );
 }

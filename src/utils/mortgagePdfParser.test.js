@@ -154,7 +154,29 @@ describe('Valon / Carrington statements', () => {
   });
 });
 
+describe('statements missing something', () => {
+  it("doesn't import a Rocket statement without a due date, which would have no month", async () => {
+    const [result] = await parseMortgagePdfs([fakeFile('x.pdf', rocketStatement('').replace('Due Date: ', ''))], [rocketLoan]);
+    expect(result.parsed).toBe(false);
+  });
+
+  const lakeview = 'Lakeview LoanCare Statement Date 04/05/2026 Loan Number 1234567890 Interest Rate 6.5% '
+    + 'Transaction Activity 03/28/2026 04/2026 Payment $2,400.00 $500.00 $1,500.00 ';
+  it("reads Lakeview's escrow as the rest of the payment, and needs the balance", async () => {
+    const [full, none] = await parseMortgagePdfs([fakeFile('a.pdf', `${lakeview} Outstanding Principal Balance $300,000.00`), fakeFile('b.pdf', lakeview)], []);
+    expect(full.payment).toMatchObject({ principal: 500, interest: 1500, escrow: 400, balanceAfter: 300000 });
+    expect(none.parsed).toBe(false);
+  });
+});
+
 describe('parseBankStatementPdfs', () => {
+  it('says which kind of account a statement is for', async () => {
+    const text = (kind) => `U.S. Bank Uni-Statement Account Number 1-234-5678-9012 ${kind} Statement Period: Mar 1, 2026 through Mar 31, 2026 `
+      + 'Beginning Balance on Mar 1 $1,000.00 Ending Balance on Mar 31, 2026 $1,250.00';
+    const results = await parseBankStatementPdfs([fakeFile('c.pdf', text('CHECKING')), fakeFile('s.pdf', text('SAVINGS'))]);
+    expect(results.map((r) => r.accountType)).toEqual(['checking', 'savings']);
+  });
+
   it('dates the beginning balance as end-of-day before the period starts', async () => {
     const text = 'U.S. Bank Uni-Statement Account Number 1-234-5678-9012 CHECKING '
       + 'Statement Period: Mar 1, 2026 through Mar 31, 2026 '
