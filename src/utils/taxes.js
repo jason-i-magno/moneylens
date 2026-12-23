@@ -110,6 +110,20 @@ const addMonthsTo = (m) => {
   return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
 };
 
+// How many of those paydays are still to come after `today`: what a W-4 change can be spread over
+function paychecksToCome(stub, year, transactions, today) {
+  const all = paychecksAfter(stub, year, transactions, today);
+  if (!all || today <= stub.payDate) return all;
+  const schedule = detectPaySchedule(transactions, today);
+  if (schedule && (stub.payFrequency === schedule.kind || !PAY_FREQUENCIES.some((f) => f.id === stub.payFrequency && f.id !== 'unknown'))) {
+    return paychecksAfter({ ...stub, payDate: today }, year, transactions, today);
+  }
+  const passed = stub.payFrequency === 'monthly'
+    ? Number(today.slice(5, 7)) - Number(stub.payDate.slice(5, 7)) - (today.slice(8, 10) < stub.payDate.slice(8, 10) ? 1 : 0)
+    : Math.floor(daysBetween(stub.payDate, today) / (STEP_DAYS[stub.payFrequency] || 365.25 / 24));
+  return Math.max(0, all - passed);
+}
+
 // Wages and withholding for the year: from W-2s once any is in (final); else from the latest pay stub of each
 // employer, its year-to-date figures plus this paycheck's for each payday left; else as entered for the year
 export function wagesFor(data, year, today) {
@@ -125,12 +139,13 @@ export function wagesFor(data, year, today) {
     if (!latest.has(key) || d.payDate > latest.get(key).payDate) latest.set(key, d);
   }
   if (latest.size) {
-    const stubs = [...latest.values()].map((s) => ({ stub: s, left: paychecksAfter(s, year, data.transactions || [], today) }));
+    const stubs = [...latest.values()].map((s) => ({ stub: s, left: paychecksAfter(s, year, data.transactions || [], today), toCome: paychecksToCome(s, year, data.transactions || [], today) }));
     const ahead = (key, period) => roundCents(sum(stubs.map(({ stub, left }) => num(stub[key]) + (left || 0) * num(stub[period]))));
     return {
       from: 'paystub',
       payDate: stubs.map((s) => s.stub.payDate).sort().at(-1),
-      paychecksLeft: stubs.some((s) => s.left === null) ? null : Math.max(...stubs.map((s) => s.left)),
+      paychecksLeft: stubs.some((s) => s.left === null) ? null : Math.max(...stubs.map((s) => s.left)), // since the stub: what's projected
+      paychecksToCome: stubs.some((s) => s.toCome === null) ? null : Math.max(...stubs.map((s) => s.toCome)), // from today
       wages: ahead('wages', 'periodWages'),
       federalWithheld: ahead('federalWithheld', 'periodFederalWithheld'),
       stateWithheld: ahead('stateWithheld', 'periodStateWithheld'),
@@ -143,8 +158,23 @@ export function wagesFor(data, year, today) {
   return { from: null, wages: 0, federalWithheld: 0, stateWithheld: 0 };
 }
 
+// A year's interest from its deposits so far. Interest posts once a month, so it goes by full months, not days: their
+// average; before there's one with interest, last year's average month, else what this month paid.
+function projectedInterest(all, deposits, today) {
+  const month = Number(today.slice(5, 7));
+  const soFar = sum(deposits.map((t) => t.amount));
+  const inFullMonths = sum(deposits.filter((t) => t.date.slice(0, 7) < today.slice(0, 7)).map((t) => t.amount));
+  if (inFullMonths > 0) return Math.max(soFar, (inFullMonths / (month - 1)) * 12);
+  const lastYear = all.filter((t) => t.date.startsWith(`${Number(today.slice(0, 4)) - 1}-`));
+  if (month === 1 && lastYear.length) {
+    const first = Math.min(...lastYear.map((t) => Number(t.date.slice(5, 7))));
+    return Math.max(soFar, (sum(lastYear.map((t) => t.amount)) / (13 - first)) * 12);
+  }
+  return (soFar / month) * 12;
+}
+
 // Interest, dividends and gains: from the 1099s once any is in; interest before that from the interest deposits in
-// the year (for this year, projected to the end of it at the same pace)
+// the year (for this year, projected to the end of it from the average month so far)
 export function investmentIncomeFor(data, year, today) {
   const docs = documentsFor(data, year);
   const ints = docs.filter((d) => d.form === '1099-INT');
@@ -153,11 +183,11 @@ export function investmentIncomeFor(data, year, today) {
   let interest = sumOf(ints, 'interest');
   let interestFrom = ints.length ? 'forms' : null;
   if (!ints.length) {
-    const deposits = (data.transactions || []).filter((t) => isIncome(t) && t.category === 'interest' && t.date?.startsWith(`${year}-`));
-    const soFar = sum(deposits.map((t) => t.amount));
-    const elapsed = today.startsWith(`${year}-`) ? daysBetween(`${year}-01-01`, today) + 1 : 365;
-    interest = roundCents(elapsed < 365 ? (soFar * 365) / elapsed : soFar);
-    interestFrom = deposits.length ? (elapsed < 365 ? 'deposits, projected' : 'deposits') : null;
+    const all = (data.transactions || []).filter((t) => isIncome(t) && t.category === 'interest' && t.date);
+    const deposits = all.filter((t) => t.date.startsWith(`${year}-`));
+    const projecting = today.startsWith(`${year}-`) && today < `${year}-12-31`;
+    interest = roundCents(projecting ? projectedInterest(all, deposits, today) : sum(deposits.map((t) => t.amount)));
+    interestFrom = interest > 0 ? (projecting ? 'deposits, projected' : 'deposits') : null;
   }
   return {
     interest,
@@ -172,21 +202,23 @@ export function investmentIncomeFor(data, year, today) {
 }
 
 // Mortgage interest paid in the year: from 1098s once any is in; else the statements' interest for payments dated in
-// the year, plus (for this year) each active loan's latest interest for each month left after its latest payment
+// the year, plus (for this year) each active loan's latest interest for each month left after its latest payment that
+// paid any (all 12 when that was last year)
 export function mortgageInterestFor(data, year, today) {
   const docs = documentsFor(data, year).filter((d) => d.form === '1098');
   if (docs.length) return { amount: roundCents(sumOf(docs, 'mortgageInterest') + sumOf(docs, 'points')), from: 'forms', projected: 0 };
   const loans = data.mortgages?.loans || [];
-  const payments = (data.mortgages?.payments || []).filter((p) => p.date?.startsWith(`${year}-`));
+  const allPayments = (data.mortgages?.payments || []).filter((p) => p.date);
+  const payments = allPayments.filter((p) => p.date.startsWith(`${year}-`));
   const paid = sum(payments.map((p) => num(p.interest)));
   let projected = 0;
   if (today.startsWith(`${year}-`)) {
     for (const loan of loans.filter((l) => l.status === 'active')) {
-      const latest = payments.filter((p) => p.loanId === loan.id).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
-      if (latest) projected += num(latest.interest) * (12 - Number(latest.date.slice(5, 7)));
+      const latest = allPayments.filter((p) => p.loanId === loan.id && num(p.interest) > 0 && p.date <= `${year}-12-31`).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+      if (latest) projected += num(latest.interest) * (latest.date.startsWith(`${year}-`) ? 12 - Number(latest.date.slice(5, 7)) : 12);
     }
   }
-  return { amount: roundCents(paid + projected), from: payments.length ? (projected ? 'statements, projected' : 'statements') : null, projected: roundCents(projected) };
+  return { amount: roundCents(paid + projected), from: projected ? 'statements, projected' : payments.length ? 'statements' : null, projected: roundCents(projected) };
 }
 
 // Property tax paid in the year: from 1098s (paid through escrow), else as entered, else each property's last bill
@@ -229,9 +261,13 @@ export function taxEstimate(data, year, today) {
   const saltCap = Math.max(rules.saltFloor, rules.saltCap - 0.3 * Math.max(0, agi - rules.saltPhaseDownFrom));
   const saltTotal = roundCents(stateIncomeTax + propertyTax.amount);
   const salt = roundCents(Math.min(saltTotal, saltCap));
-  const itemizedTotal = roundCents(mortgage.amount + salt + num(inputs.charity) + num(inputs.otherItemized));
-  const itemizes = itemizedTotal > rules.standard;
-  const deduction = itemizes ? itemizedTotal : rules.standard;
+  // Gifts: over a share of income when itemizing, up to a limit on top of the standard deduction when not
+  const charity = roundCents(Math.max(0, num(inputs.charity) - agi * rules.charityFloorRate));
+  const charityNonItemizer = Math.min(num(inputs.charity), rules.charityNonItemizer);
+  const itemizedTotal = roundCents(mortgage.amount + salt + charity + num(inputs.otherItemized));
+  const unitemized = roundCents(rules.standard + charityNonItemizer);
+  const itemizes = itemizedTotal > unitemized;
+  const deduction = itemizes ? itemizedTotal : unitemized;
   const taxable = roundCents(Math.max(0, agi - deduction));
   const pref = Math.min(preferential, taxable);
   const tax = incomeTax(taxable, pref, rules);
@@ -258,10 +294,11 @@ export function taxEstimate(data, year, today) {
     agi,
     deduction: {
       standard: rules.standard,
-      itemized: { mortgageInterest: mortgage.amount, mortgageFrom: mortgage.from, mortgageProjected: mortgage.projected, propertyTax: propertyTax.amount, propertyTaxFrom: propertyTax.from, stateIncomeTax, saltTotal, saltCap: roundCents(saltCap), salt, charity: num(inputs.charity), other: num(inputs.otherItemized), total: itemizedTotal },
+      charityNonItemizer: itemizes ? 0 : charityNonItemizer, // on top of the standard deduction
+      itemized: { mortgageInterest: mortgage.amount, mortgageFrom: mortgage.from, mortgageProjected: mortgage.projected, propertyTax: propertyTax.amount, propertyTaxFrom: propertyTax.from, stateIncomeTax, saltTotal, saltCap: roundCents(saltCap), salt, charity, other: num(inputs.otherItemized), total: itemizedTotal },
       itemizes,
       amount: deduction,
-      savedByItemizing: itemizes ? roundCents(itemizedTotal - rules.standard) : 0,
+      savedByItemizing: itemizes ? roundCents(itemizedTotal - unitemized) : 0,
     },
     taxable,
     federal: {
@@ -278,7 +315,7 @@ export function taxEstimate(data, year, today) {
     },
   };
   estimate.state = stateEstimate(profile.stateTax, estimate, { inputs, treasuryInterest: inv.treasuryInterest, stateWithheld: wages.stateWithheld });
-  const left = wages.from === 'paystub' && today.startsWith(`${year}-`) ? wages.paychecksLeft : null;
+  const left = wages.from === 'paystub' && today.startsWith(`${year}-`) ? wages.paychecksToCome : null;
   estimate.w4 = left > 0 ? {
     paychecksLeft: left,
     federal: Math.round(-estimate.federal.balance / left),
@@ -326,7 +363,7 @@ const DEPENDENT_CARE_LATEST = DEPENDENT_CARE_FSA[Math.max(...Object.keys(DEPENDE
 // wages are known.
 export function dependentCareSavings(est) {
   if (!est.wages.from || !est.dependents.some((d) => d.under13)) return null; // the rates need the wages
-  const limit = DEPENDENT_CARE_FSA[est.year] ?? DEPENDENT_CARE_LATEST;
+  const limit = (DEPENDENT_CARE_FSA[est.year] ?? DEPENDENT_CARE_LATEST) / (est.status === 'mfs' ? 2 : 1);
   const rate = est.federal.marginalRate + (est.state?.rate || 0) + FICA_RATE;
   return { limit, rate, savings: Math.round(limit * rate) };
 }
@@ -337,12 +374,23 @@ function accountName(data, source) {
   const account = (data.netWorth?.accounts || []).find((a) => a.linkedBankProfile === source);
   return account?.name || data.bankProfiles?.[source]?.name || BUILTIN_BANK_PROFILES[source]?.name || 'A bank account';
 }
-const firstWord = (s) => merchantKey(s).split(' ')[0];
-// Whether a form's payer is the expected issuer: the same first word, or one name containing the other's first word
+// Words that many issuers' and accounts' names share, so they don't tell one from another
+const GENERIC_WORDS = new Set(['the', 'of', 'bank', 'banking', 'checking', 'savings', 'saving', 'credit', 'union', 'card', 'account', 'high', 'yield',
+  'money', 'market', 'national', 'association', 'federal', 'financial', 'services', 'mortgage', 'inc', 'llc', 'na', 'co', 'corp', 'company']);
+const nameWords = (s) => (s || '').toLowerCase().replace(/\./g, '').split(/[^a-z0-9]+/).filter((w) => w && !/\d/.test(w));
+const issuerWords = (s) => {
+  const words = nameWords(s);
+  const own = words.filter((w) => !GENERIC_WORDS.has(w));
+  return own.length ? own : words;
+};
+// Whether a form's payer is the expected issuer: one name has the other's first distinctive word, whole or as the start
+// of a longer one ("Demo" and "Demobank"). Names of generic words only have to match in full.
 const sameIssuer = (a, b) => {
-  const x = firstWord(a);
-  const y = firstWord(b);
-  return Boolean(x && y) && (x === y || merchantKey(a).includes(y) || merchantKey(b).includes(x));
+  const [x, y] = [issuerWords(a), issuerWords(b)];
+  if (!x.length || !y.length) return false;
+  if (GENERIC_WORDS.has(x[0]) || GENERIC_WORDS.has(y[0])) return nameWords(a).join(' ') === nameWords(b).join(' ');
+  const has = (words, word) => words.some((w) => w === word || (word.length >= 4 && w.startsWith(word)));
+  return has(x, y[0]) || has(y, x[0]);
 };
 
 // A second payer of Salary deposits counts as an employer with at least this many paydays in the year (a real second

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useUnsavedUploads } from '../hooks/useUnsavedUploads';
 import { useSearchParams } from 'react-router-dom';
 import SummaryCard from '../components/SummaryCard';
 import FileDropZone from '../components/FileDropZone';
@@ -54,8 +55,10 @@ const docFrom = (form) => ({
   year: Number(form.year),
   payer: form.payer.trim(),
   ...(form.form === 'paystub' && { payDate: form.payDate, payFrequency: form.payFrequency }),
+  // The boxes this form doesn't have are cleared: after changing a form's type, the old amounts would still count
+  ...Object.fromEntries(ALL_MONEY.map((k) => [k, undefined])),
   ...Object.fromEntries(fieldsOf(form.form).map(([k]) => [k, Math.round((Number(form[k]) || 0) * 100) / 100])),
-  ...(form.box12?.length && { box12: form.box12 }),
+  box12: form.form === 'W-2' && form.box12?.length ? form.box12 : undefined,
   notes: form.notes.trim(),
 });
 const formFrom = (doc) => ({ ...blankDoc(doc.year), ...doc, year: String(doc.year), ...Object.fromEntries(ALL_MONEY.map((k) => [k, text(doc[k])])) });
@@ -126,7 +129,7 @@ const docSummary = (d) => {
 const YEAR_FIELDS = [
   ['otherIncome', 'Other income', 'not on a form here'],
   ['adjustments', 'Adjustments', 'e.g. HSA contributions outside payroll'],
-  ['charity', 'Charitable gifts', 'itemized only'],
+  ['charity', 'Charitable gifts', 'from 2026, cash gifts count without itemizing too'],
   ['otherItemized', 'Other itemized deductions', ''],
   ['propertyTax', 'Property tax paid', 'leave empty to use the 1098 or the Property Tax page'],
   ['federalEstimated', 'Federal estimated payments', ''],
@@ -148,6 +151,7 @@ export default function Taxes({ data, updateTaxProfile, updateTaxYear, addTaxDoc
   const [server, setServer] = useState({ state: 'checking' });
   const [pending, setPending] = useState([]);
   const [uploadError, setUploadError] = useState('');
+  const uploads = useUnsavedUploads((fileId) => taxesRequest('delete', { fileId }));
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
   const [explaining, setExplaining] = useState({ state: 'idle' });
@@ -192,6 +196,7 @@ export default function Taxes({ data, updateTaxProfile, updateTaxYear, addTaxDoc
       setPending((list) => [...list, { key, fileName: file.name, mime: file.type, previewUrl: URL.createObjectURL(file), status: 'uploading', fields: blankDoc(year) }]);
       try {
         const { fileId } = await taxesRequest('upload', { name: file.name, mime: file.type, data: await fileToBase64(file) });
+        uploads.uploaded(fileId);
         updatePending(key, { fileId, status: writing ? 'reading' : 'ready' });
         if (!writing) continue;
         try {
@@ -207,10 +212,12 @@ export default function Taxes({ data, updateTaxProfile, updateTaxYear, addTaxDoc
   };
 
   const savePending = (item, fields) => {
+    uploads.settled(item.fileId);
     addTaxDocument({ ...fields, ...(item.fileId && { fileId: item.fileId, fileName: item.fileName, mime: item.mime }), ...(item.readBy && { readBy: item.readBy }) });
     dropPending(item);
   };
   const discardPending = (item) => {
+    uploads.settled(item.fileId);
     if (item.fileId) taxesRequest('delete', { fileId: item.fileId }).catch(() => {});
     dropPending(item);
   };
@@ -321,6 +328,7 @@ export default function Taxes({ data, updateTaxProfile, updateTaxYear, addTaxDoc
         <Line label="Mortgage interest" value={dollars(it.mortgageInterest)} note={it.mortgageFrom === 'forms' ? '1098s' : it.mortgageFrom ? `Mortgage page ${it.mortgageFrom}` : null} />
         <Line label="State and local taxes" value={dollars(it.salt)} note={`${dollars(it.stateIncomeTax)} state income tax + ${dollars(it.propertyTax)} property tax${it.propertyTaxFrom ? ` (${it.propertyTaxFrom})` : ''}${it.saltTotal > it.saltCap ? `, capped at ${dollars(it.saltCap)}` : ''}`} />
         {it.charity > 0 && <Line label="Charitable gifts" value={dollars(it.charity)} />}
+        {est.deduction.charityNonItemizer > 0 && <Line label="Cash gifts without itemizing" value={dollars(est.deduction.charityNonItemizer)} />}
         {it.other > 0 && <Line label="Other itemized" value={dollars(it.other)} />}
         <Line label="Itemized total" value={dollars(it.total)} note={est.deduction.itemizes ? 'used' : null} tone={est.deduction.itemizes ? 'good' : ''} />
         <Line label="Standard deduction" value={dollars(est.deduction.standard)} note={est.deduction.itemizes ? null : 'used'} tone={est.deduction.itemizes ? '' : 'good'} />

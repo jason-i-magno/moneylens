@@ -139,6 +139,13 @@ export default function Vault({ data, createVaultData, setVaultHeader, addVaultD
     session = null;
     setKey(null);
     setDocs([]);
+    setAsking({ state: 'idle' });
+    setQuestion('');
+    setEditing(null);
+    setViewing((v) => {
+      if (v) URL.revokeObjectURL(v.url);
+      return null;
+    });
     setPending((list) => {
       list.forEach((p) => p.previewUrl && URL.revokeObjectURL(p.previewUrl));
       return [];
@@ -300,6 +307,7 @@ export default function Vault({ data, createVaultData, setVaultHeader, addVaultD
     setAsking({ state: 'asking' });
     try {
       const { answer, documentIds } = await vaultRequest('ask', { question, documents: askDocuments(docs) });
+      if (!session) return; // locked while waiting: the answer is about documents no longer open
       const idOf = new Map(docs.map((d, i) => [refFor(i), d.id]));
       setAsking({ state: 'done', answer, documentIds: [...new Set(documentIds.map((ref) => idOf.get(ref)).filter(Boolean))] });
     } catch (err) {
@@ -406,7 +414,7 @@ export default function Vault({ data, createVaultData, setVaultHeader, addVaultD
             <p className="review-summary-text">{asking.answer}</p>
             {asking.documentIds.length > 0 && (
               <div className="data-actions mt-12">
-                {asking.documentIds.map((id) => <button key={id} className="btn-secondary" onClick={() => view(byId.get(id))}>{byId.get(id).title}</button>)}
+                {asking.documentIds.map((id) => byId.get(id)).filter(Boolean).map((d) => <button key={d.id} className="btn-secondary" onClick={() => view(d)}>{d.title}</button>)}
               </div>
             )}
           </div>

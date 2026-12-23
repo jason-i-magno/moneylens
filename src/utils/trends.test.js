@@ -14,6 +14,15 @@ const txs = [
 const pick = (rows, ...keys) => rows.map((r) => [r.label, ...keys.map((k) => r[k])]);
 
 describe('buildCategoryData', () => {
+  it('gives a month without any a row of zeros', () => {
+    const gap = [txs[0], { ...txs[0], date: '2026-04-05' }];
+    expect(pick(buildCategoryData(gap, isSpending, { groupBy: 'monthly' }), 'total')).toEqual([
+      ['2026-01', 10.1], ['2026-02', 0], ['2026-03', 0], ['2026-04', 10.1],
+    ]);
+    expect(pick(buildNetData(gap, { groupBy: 'monthly', cumulative: true }), 'net').map((r) => r[1])).toEqual([-10.1, -10.1, -10.1, -20.2]);
+    expect(buildNetData(gap, { groupBy: 'daily' })).toHaveLength(2);
+  });
+
   it('totals each month on its own', () => {
     expect(pick(buildCategoryData(txs, isSpending, { groupBy: 'monthly' }), 'total', 'groceries', 'dining')).toEqual([
       ['2026-01', 40.3, 40.1, 0.2],

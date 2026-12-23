@@ -46,6 +46,12 @@ export default function Settings({
       const parsed = JSON.parse(keywords);
       const valid = parsed && typeof parsed === 'object' && Object.values(parsed).every(Array.isArray);
       if (!valid) throw new Error('shape');
+      const unknown = Object.keys(parsed).filter((id) => !CATEGORY_MAP[id]);
+      if (unknown.length) {
+        setKeywordsError(`There is no category "${unknown.join('", "')}". Category IDs: ${Object.keys(CATEGORY_MAP).join(', ')}.`);
+        setKeywordsSaved(false);
+        return;
+      }
       const { added, removed } = diffKeywords(parsed);
       setKeywordOverrides(added, removed);
       setKeywords(formatKeywords(added, removed));

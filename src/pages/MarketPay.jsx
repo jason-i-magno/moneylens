@@ -216,8 +216,9 @@ export default function MarketPay({ data, updatePay, updatePayCurrent, addPostin
         )}
         {position && position.level.count > 0 && (
           <p className="tax-w4">
-            Your {dollars(position.base)} is {positionText(position.share)} for {position.level.name} ({dollars(position.level.typicalLow)}–{dollars(position.level.typicalHigh)}),{' '}
-            {position.vsMedian >= 0 ? `${dollars(position.vsMedian)} above` : `${dollars(-position.vsMedian)} below`} its median.
+            Your {dollars(position.base)} is{' '}
+            {position.share !== null && `${positionText(position.share)} for ${position.level.name} (${dollars(position.level.typicalLow)}–${dollars(position.level.typicalHigh)}), `}
+            {position.vsMedian >= 0 ? `${dollars(position.vsMedian)} above` : `${dollars(-position.vsMedian)} below`} {position.share !== null ? 'its' : `${position.level.name}'s`} median.
             {position.toNextMedian !== null && ` ${position.next.name}'s median is ${position.toNextMedian >= 0 ? `${dollars(position.toNextMedian)} more` : `${dollars(-position.toNextMedian)} less`}.`}
             {position.level.count < 5 && ` Only ${position.level.count} posting${position.level.count === 1 ? '' : 's'} at your level so far: add more for a steadier range.`}
           </p>

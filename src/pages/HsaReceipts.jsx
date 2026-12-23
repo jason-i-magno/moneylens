@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useUnsavedUploads } from '../hooks/useUnsavedUploads';
 import SummaryCard from '../components/SummaryCard';
 import FileDropZone from '../components/FileDropZone';
 import Modal from '../components/Modal';
@@ -119,6 +120,7 @@ export default function HsaReceipts({ data, addReceipt, updateReceipt, deleteRec
   // Uploaded (or started by hand) but not saved yet: { key, fileId, fileName, mime, previewUrl, status, error, readBy, fields }
   const [pending, setPending] = useState([]);
   const [uploadError, setUploadError] = useState('');
+  const uploads = useUnsavedUploads((fileId) => receiptsRequest('delete', { fileId }));
   const [editing, setEditing] = useState(null);
   const [reimbursing, setReimbursing] = useState(null);
   const [viewing, setViewing] = useState(null);
@@ -157,6 +159,7 @@ export default function HsaReceipts({ data, addReceipt, updateReceipt, deleteRec
       setPending((list) => [...list, { key, fileName: file.name, mime: file.type, previewUrl: URL.createObjectURL(file), status: 'uploading', fields: BLANK }]);
       try {
         const { fileId } = await receiptsRequest('upload', { name: file.name, mime: file.type, data: await fileToBase64(file) });
+        uploads.uploaded(fileId);
         updatePending(key, { fileId, status: server.reading ? 'reading' : 'ready' });
         if (!server.reading) continue;
         try {
@@ -174,11 +177,13 @@ export default function HsaReceipts({ data, addReceipt, updateReceipt, deleteRec
   const addByHand = () => setPending((list) => [...list, { key: pendingKey(), status: 'ready', fields: BLANK }]);
 
   const savePending = (item, fields) => {
+    uploads.settled(item.fileId);
     addReceipt({ ...fields, ...(item.fileId && { fileId: item.fileId, fileName: item.fileName, mime: item.mime }), ...(item.readBy && { readBy: item.readBy }) });
     dropPending(item);
   };
 
   const discardPending = (item) => {
+    uploads.settled(item.fileId);
     if (item.fileId) receiptsRequest('delete', { fileId: item.fileId }).catch(() => {});
     dropPending(item);
   };

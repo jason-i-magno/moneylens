@@ -3,7 +3,7 @@ import { addMonths } from './dates';
 export function generateAmortization(loanAmount, annualRate, termYears, startDate) {
   const monthlyRate = annualRate / 100 / 12;
   const numPayments = termYears * 12;
-  const monthlyPayment = loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, numPayments)) /
+  const monthlyPayment = monthlyRate === 0 ? loanAmount / numPayments : loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, numPayments)) /
     (Math.pow(1 + monthlyRate, numPayments) - 1);
 
   const schedule = [];
@@ -92,6 +92,70 @@ export function compareExtraPayments(loan, payments, extra = {}) {
     monthsSaved: base.months - withExtra.months,
     interestSaved: Math.round((base.interest - withExtra.interest) * 100) / 100,
   };
+}
+
+// What the payments change against the original schedule: total interest and months to payoff on each side, over all
+// loans. A month before the latest payment without one recorded (statements that weren't imported) counts at its
+// scheduled interest, so missing records never look like savings. An active loan runs on from its latest balance
+// (the New Trajectory); a paid-off one is compared only up to its payoff.
+export function extraPaymentImpact(loans, payments) {
+  const monthIndex = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+  let originalInterest = 0;
+  let newInterest = 0;
+  let monthsSaved = 0;
+  for (const loan of loans) {
+    const schedule = generateAmortization(loan.loanAmount, loan.interestRate, loan.termYears, loan.startDate);
+    if (!schedule.length) continue;
+    const own = payments.filter((p) => p.loanId === loan.id);
+    const recorded = new Set(own.map((p) => p.forMonth));
+    const interestOf = (rows) => rows.reduce((sum, r) => sum + r.interest, 0);
+    // The scheduled interest before `month`, but only for months without a recorded payment
+    const unrecorded = (month) => interestOf(schedule.filter((r) => r.date < month && !recorded.has(r.date)));
+
+    newInterest += interestOf(own);
+    const start = trajectoryStart(loan, own);
+    if (loan.status === 'paid_off') {
+      const end = loan.payoffDate ? loan.payoffDate.slice(0, 7) : start.month;
+      originalInterest += interestOf(schedule.filter((r) => r.date < end));
+      newInterest += unrecorded(end);
+      continue;
+    }
+    const rest = extrapolateFromBalance(start.balance, loan.interestRate, loan.monthlyPI, start.month);
+    originalInterest += interestOf(schedule);
+    newInterest += unrecorded(start.month) + interestOf(rest);
+    // A last payment of a dollar or two is only cents rounded along the way, not another month
+    const last = rest.length > 1 && rest.at(-1).principal < loan.monthlyPI * 0.01 ? rest.at(-2) : rest.at(-1);
+    monthsSaved += monthIndex(schedule.at(-1).date) - monthIndex(last?.date ?? addMonths(start.month, -1));
+  }
+  const cents = (n) => Math.round(n * 100) / 100;
+  return {
+    originalInterest: cents(originalInterest),
+    newInterest: cents(newInterest),
+    interestSaved: cents(originalInterest - newInterest),
+    monthsSaved,
+  };
+}
+
+const isNumber = (n) => typeof n === 'number' && Number.isFinite(n);
+const isMonth = (m) => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+
+// The { properties, loans, payments } in a mortgage export or a full backup; null when it isn't one or a record
+// lacks what the pages need to show it
+export function readMortgageJson(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const { properties, loans, payments } = (parsed?.properties ? parsed : parsed?.mortgages) || {};
+  if (![properties, loans, payments].every(Array.isArray)) return null;
+  const valid = properties.every((p) => p?.id)
+    && loans.every((l) => l?.id && typeof l.label === 'string' && isDay(l.startDate)
+      && [l.loanAmount, l.interestRate, l.termYears, l.monthlyPI].every(isNumber))
+    && payments.every((p) => p?.id && p.loanId && isMonth(p.forMonth) && [p.principal, p.interest, p.balanceAfter].every(isNumber));
+  return valid ? { properties, loans, payments } : null;
 }
 
 // Average extra principal a month over the latest `count` payments (by installment month)

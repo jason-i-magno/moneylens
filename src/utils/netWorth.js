@@ -251,7 +251,9 @@ export function buildNetWorthHistory(accounts, timelines, mortgages, transaction
   };
   const endOf = (loan) => {
     if (loan.status === 'paid_off' && loan.payoffDate) return loan.payoffDate;
-    return refinancedBy[loan.id] ? startOf(refinancedBy[loan.id]) : null;
+    if (refinancedBy[loan.id]) return startOf(refinancedBy[loan.id]);
+    // Paid off without a date: at its last recorded payment, so it isn't owed forever
+    return loan.status === 'paid_off' ? loanBalancePoints(loan, mortgages.payments, [], startOf(loan)).at(-1)?.date ?? null : null;
   };
 
   for (const loan of mortgages.loans) {

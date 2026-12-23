@@ -162,7 +162,7 @@ export default function Review({ data }) {
         <p className="review-summary-text">{s.summary}</p>
         {s.lookAt.length > 0 && <ul className="review-look-list">{s.lookAt.map((item) => <li key={item}>{item}</li>)}</ul>}
         <p className="review-written muted">
-          Written by Claude on {shortDate(summary.writtenAt.slice(0, 10))} from the figures below.
+          Written by Claude on {new Date(summary.writtenAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} from the figures below.
           {!summary.current && ' The figures have changed since.'}
         </p>
         {!summary.current && server.writing && <button className="btn-secondary mt-12" onClick={write}>Rewrite</button>}

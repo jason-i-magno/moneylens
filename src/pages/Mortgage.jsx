@@ -4,7 +4,7 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { formatCurrency } from '../constants/categories';
 import { chartTooltipProps } from '../constants/chartTooltip';
 import {
-  generateAmortization, buildActualTimeline, extrapolateFromBalance, amortizationRows, trajectoryStart, compareExtraPayments,
+  generateAmortization, buildActualTimeline, extrapolateFromBalance, amortizationRows, trajectoryStart, compareExtraPayments, extraPaymentImpact, readMortgageJson,
   averageExtraPrincipal, loanServicers, servicerOn,
 } from '../utils/mortgageCalculations';
 import Modal from '../components/Modal';
@@ -332,13 +332,17 @@ const EMPTY_LOAN = {
   payoffDate: '', payoffBalance: '', propertyId: '',
 };
 
-function LoanForm({ loan, onSave, onDelete, properties }) {
+function LoanForm({ loan, loans, onSave, onDelete, properties }) {
   const [form, setForm] = useState(loan || EMPTY_LOAN);
   const [keywords, setKeywords] = useState((loan?.paymentKeywords || []).join(', '));
   const [pastServicers, setPastServicers] = useState(loan?.pastServicers || []);
   const [transferDate, setTransferDate] = useState(null); // null: the transfer fields are closed
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const setPast = (i, key) => (e) => setPastServicers((list) => list.map((s, j) => (j === i ? { ...s, [key]: e.target.value } : s)));
+
+  // The schedule needs these, and the net worth history needs to know when a paid-off loan ended
+  const canSave = form.label.trim() !== '' && parseFloat(form.loanAmount) > 0 && parseInt(form.termYears) > 0
+    && parseFloat(form.monthlyPI) > 0 && !!form.startDate && (form.status !== 'paid_off' || !!form.payoffDate);
 
   // A servicing transfer: the current servicer moves to the list, and the new one is entered in its place
   const recordTransfer = () => {
@@ -361,6 +365,7 @@ function LoanForm({ loan, onSave, onDelete, properties }) {
       lenderCredits: parseFloat(form.lenderCredits) || 0,
       payoffBalance: form.payoffBalance ? parseFloat(form.payoffBalance) : null,
       payoffDate: form.payoffDate || null,
+      refinancesLoanId: form.refinancesLoanId || undefined,
     });
   };
 
@@ -376,6 +381,15 @@ function LoanForm({ loan, onSave, onDelete, properties }) {
         </div>
       )}
       <div className="form-group"><label>Label</label><input value={form.label} onChange={set('label')} placeholder="e.g. Original Mortgage" /></div>
+      {loans.some((l) => l.id !== loan?.id) && (
+        <div className="form-group">
+          <label>Refinances</label>
+          <select value={form.refinancesLoanId || ''} onChange={set('refinancesLoanId')}>
+            <option value="">None</option>
+            {loans.filter((l) => l.id !== loan?.id).map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+          </select>
+        </div>
+      )}
       <div className="form-group"><label>Lender</label><input value={form.lender} onChange={set('lender')} /></div>
       <div className="form-group"><label>Servicer</label><input value={form.servicer} onChange={set('servicer')} /></div>
       <div className="form-group">
@@ -452,8 +466,9 @@ function LoanForm({ loan, onSave, onDelete, properties }) {
           <div className="form-group"><label>Payoff Balance</label><input type="number" step="0.01" value={form.payoffBalance || ''} onChange={set('payoffBalance')} /></div>
         </>
       )}
+      {!canSave && <p className="muted settings-help">Needs a label, loan amount, term, monthly P&amp;I and start date{form.status === 'paid_off' && ', and the payoff date'}.</p>}
       <div className="modal-actions">
-        <button className="btn-primary" onClick={handleSave}>Save Loan</button>
+        <button className="btn-primary" onClick={handleSave} disabled={!canSave}>Save Loan</button>
         {onDelete && <ConfirmButton label="Delete Loan" confirmLabel="Delete loan and all its payments?" onConfirm={onDelete} />}
       </div>
     </>
@@ -462,8 +477,11 @@ function LoanForm({ loan, onSave, onDelete, properties }) {
 
 // ─── Payment Form ───
 function PaymentForm({ loans, onSave }) {
-  const [form, setForm] = useState({ loanId: loans[0]?.id || '', date: '', forMonth: '', principal: '', interest: '', escrow: '0', extraPrincipal: '0', balanceAfter: '' });
+  const [form, setForm] = useState({ loanId: loans[0]?.id || '', date: '', forMonth: '', principal: '', interest: '', escrow: '', extraPrincipal: '0', balanceAfter: '' });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  // A blank balance would be saved as a paid-off loan, and a month in another shape would sort out of order
+  const monthOk = /^\d{4}-(0[1-9]|1[0-2])$/.test(form.forMonth);
+  const canSave = form.loanId && form.date && monthOk && parseFloat(form.balanceAfter) >= 0;
   const handleSave = () => {
     onSave({
       ...form,
@@ -485,12 +503,14 @@ function PaymentForm({ loans, onSave }) {
         </select>
       </div>
       <div className="form-group"><label>Payment Date</label><input type="date" value={form.date} onChange={set('date')} /></div>
-      <div className="form-group"><label>For Month (YYYY-MM)</label><input value={form.forMonth} onChange={set('forMonth')} placeholder="2026-01" /></div>
+      <div className="form-group"><label>For Month (YYYY-MM)</label><input type="month" value={form.forMonth} onChange={set('forMonth')} placeholder="2026-01" /></div>
       <div className="form-group"><label>Principal</label><input type="number" step="0.01" value={form.principal} onChange={set('principal')} /></div>
       <div className="form-group"><label>Interest</label><input type="number" step="0.01" value={form.interest} onChange={set('interest')} /></div>
+      <div className="form-group"><label>Escrow</label><input type="number" step="0.01" value={form.escrow} onChange={set('escrow')} placeholder="0.00" /></div>
       <div className="form-group"><label>Extra Principal</label><input type="number" step="0.01" value={form.extraPrincipal} onChange={set('extraPrincipal')} /></div>
       <div className="form-group"><label>Balance After</label><input type="number" step="0.01" value={form.balanceAfter} onChange={set('balanceAfter')} /></div>
-      <button className="btn-primary" onClick={handleSave}>Save Payment</button>
+      {!canSave && <p className="muted settings-help">Needs the payment date, the month it was for, and the balance after it.</p>}
+      <button className="btn-primary" onClick={handleSave} disabled={!canSave}>Save Payment</button>
     </>
   );
 }
@@ -528,32 +548,25 @@ export default function Mortgage({ data, finance }) {
   const [modal, setModal] = useState(null); // { type: 'loan'|'payment'|'property', editing?: obj }
   const [pdfResults, setPdfResults] = useState([]);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [jsonError, setJsonError] = useState('');
+  const [pendingJson, setPendingJson] = useState(null); // read from a file, waiting for a yes to replace what's here
   const jsonRef = useRef(null);
 
   const mortgages = data.mortgages;
   const { properties, loans, payments } = mortgages;
   const activeLoan = loans.find((l) => l.status === 'active');
 
-  const currentBalance = useMemo(() => {
-    if (!activeLoan) return 0;
-    const loanPayments = payments.filter((p) => p.loanId === activeLoan.id);
-    if (loanPayments.length === 0) return activeLoan.loanAmount;
-    const sorted = [...loanPayments].sort((a, b) => b.forMonth.localeCompare(a.forMonth));
-    return sorted[0].balanceAfter;
-  }, [activeLoan, payments]);
+  const activeLoans = loans.filter((l) => l.status === 'active');
 
-  const equity = useMemo(() => {
-    const prop = properties[0];
-    if (!prop) return 0;
-    return (prop.estimatedValue || prop.purchasePrice) - currentBalance;
-  }, [properties, currentBalance]);
-
-  const ltv = useMemo(() => {
-    const prop = properties[0];
-    if (!prop || !currentBalance) return 0;
-    const value = prop.estimatedValue || prop.purchasePrice;
-    return value > 0 ? Math.round((currentBalance / value) * 10000) / 100 : 0;
-  }, [properties, currentBalance]);
+  // Every active loan against every property, so two homes aren't mixed up
+  const currentBalance = useMemo(
+    () => loans.filter((l) => l.status === 'active')
+      .reduce((sum, l) => sum + trajectoryStart(l, payments.filter((p) => p.loanId === l.id)).balance, 0),
+    [loans, payments],
+  );
+  const homeValue = properties.reduce((sum, p) => sum + (p.estimatedValue || p.purchasePrice || 0), 0);
+  const equity = homeValue > 0 ? homeValue - currentBalance : 0;
+  const ltv = homeValue > 0 ? Math.round((currentBalance / homeValue) * 10000) / 100 : 0;
 
   // Build schedules and timelines per loan
   const loanData = useMemo(() => {
@@ -630,97 +643,33 @@ export default function Mortgage({ data, finance }) {
   const paymentStats = useMemo(() => {
     if (loans.length === 0) return null;
 
-    let totalPrincipalPaid = 0;
-    let totalInterestPaid = 0;
-    let totalExtraPaid = 0;
-    let originalProjectedInterest = 0;
-    let newProjectedInterest = 0;
-    let originalPayoffMonths = 0;
-    let newPayoffMonths = 0;
-
-    for (const loan of loans) {
-      const ld = loanData[loan.id];
-      if (!ld) continue;
-
-      // Actual payments
-      for (const p of ld.loanPayments) {
-        totalPrincipalPaid += p.principal;
-        totalInterestPaid += p.interest;
-        totalExtraPaid += p.extraPrincipal || 0;
-      }
-
-      // Original projected total interest (full schedule)
-      const scheduleInterest = ld.schedule.reduce((s, r) => s + r.interest, 0);
-
-      if (loan.status === 'paid_off') {
-        // For paid-off loans, actual interest paid up to payoff
-        // Projected interest is only the months before payoff
-        const payoffMonth = loan.payoffDate ? loan.payoffDate.slice(0, 7) : null;
-        const projInterestBeforePayoff = payoffMonth
-          ? ld.schedule.filter((r) => r.date < payoffMonth).reduce((s, r) => s + r.interest, 0)
-          : scheduleInterest;
-        originalProjectedInterest += projInterestBeforePayoff;
-        newProjectedInterest += ld.loanPayments.reduce((s, p) => s + p.interest, 0);
-        originalPayoffMonths += payoffMonth
-          ? ld.schedule.filter((r) => r.date < payoffMonth).length
-          : ld.schedule.length;
-        newPayoffMonths += ld.loanPayments.length;
-      } else {
-        // Active loan: full schedule interest + extrapolated remaining interest
-        originalProjectedInterest += scheduleInterest;
-        originalPayoffMonths += ld.schedule.length;
-
-        // New projected = actual interest paid so far + remaining interest from extrapolation
-        const actualInterestSoFar = ld.loanPayments.reduce((s, p) => s + p.interest, 0);
-        let remainingInterest = 0;
-        let remainingMonths = 0;
-        if (ld.extrapolatedTimeline && ld.extrapolatedTimeline.length > 1) {
-          // Recompute extrapolation with interest tracking
-          const monthlyRate = loan.interestRate / 100 / 12;
-          let bal = ld.extrapolatedTimeline[0].balance;
-          for (let i = 0; bal > 0 && i < 360; i++) {
-            const int = Math.round(bal * monthlyRate * 100) / 100;
-            const prin = Math.min(Math.round((loan.monthlyPI - int) * 100) / 100, bal);
-            remainingInterest += int;
-            bal = Math.round((bal - prin) * 100) / 100;
-            remainingMonths++;
-            if (bal <= 0) break;
-          }
-        }
-        newProjectedInterest += actualInterestSoFar + remainingInterest;
-        newPayoffMonths += ld.loanPayments.length + remainingMonths;
-      }
-    }
-
-    const interestSaved = Math.round((originalProjectedInterest - newProjectedInterest) * 100) / 100;
-    const monthsSaved = originalPayoffMonths - newPayoffMonths;
+    const total = (key) => payments.reduce((sum, p) => sum + (p[key] || 0), 0);
+    const impact = extraPaymentImpact(loans, payments);
+    const { monthsSaved } = impact;
     const yearsSaved = Math.floor(Math.abs(monthsSaved) / 12);
     const remMonths = Math.abs(monthsSaved) % 12;
 
     return {
-      totalPrincipalPaid: Math.round(totalPrincipalPaid * 100) / 100,
-      totalInterestPaid: Math.round(totalInterestPaid * 100) / 100,
-      totalExtraPaid: Math.round(totalExtraPaid * 100) / 100,
-      originalProjectedInterest: Math.round(originalProjectedInterest * 100) / 100,
-      newProjectedInterest: Math.round(newProjectedInterest * 100) / 100,
-      interestSaved,
+      totalPrincipalPaid: Math.round(total('principal') * 100) / 100,
+      totalInterestPaid: Math.round(total('interest') * 100) / 100,
+      totalExtraPaid: Math.round(total('extraPrincipal') * 100) / 100,
+      originalProjectedInterest: impact.originalInterest,
+      newProjectedInterest: impact.newInterest,
+      interestSaved: impact.interestSaved,
       monthsSaved,
       timeSavedLabel: monthsSaved > 0
         ? `${yearsSaved > 0 ? `${yearsSaved}y ` : ''}${remMonths}mo`
         : '-',
       timeToPayoff: (() => {
-        // Remaining months from extrapolation of active loan
-        const active = loans.find((l) => l.status === 'active');
-        if (!active) return '-';
-        const ld = loanData[active.id];
-        if (!ld || !ld.extrapolatedTimeline || ld.extrapolatedTimeline.length < 2) return '-';
-        const remaining = ld.extrapolatedTimeline.length - 1; // subtract the connecting point
+        // Remaining months of the active loan's new trajectory (the longest, with several)
+        const remaining = Math.max(0, ...loans.map((l) => loanData[l.id]?.trajectory?.length || 0));
+        if (!remaining) return '-';
         const yrs = Math.floor(remaining / 12);
         const mos = remaining % 12;
         return `${yrs > 0 ? `${yrs}y ` : ''}${mos}mo`;
       })(),
     };
-  }, [loans, loanData]);
+  }, [loans, loanData, payments]);
 
   // Combined amortization: stitch projected schedules + overlay actual payments
   const combinedSchedule = useMemo(() => {
@@ -770,21 +719,15 @@ export default function Mortgage({ data, finance }) {
     setModal(null);
   };
 
-  const handleImportJson = (e) => {
+  const handleImportJson = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const parsed = JSON.parse(ev.target.result);
-        const mortgageData = parsed.properties ? parsed : parsed.mortgages;
-        if (mortgageData?.properties && mortgageData?.loans && mortgageData?.payments) {
-          finance.importMortgageData(mortgageData);
-        }
-      } catch { /* ignore bad json */ }
-    };
-    reader.readAsText(file);
     e.target.value = '';
+    const next = readMortgageJson(await file.text());
+    setActiveTab('data');
+    setJsonError(next ? '' : `Couldn't read ${file.name}: it isn't a mortgage export or a MoneyLens backup, or a loan or payment in it is incomplete.`);
+    if (next && (hasData || properties.length > 0)) setPendingJson(next); // replaces what's there, so ask
+    else if (next) finance.importMortgageData(next);
   };
 
   const handleExportJson = () => {
@@ -863,17 +806,17 @@ export default function Mortgage({ data, finance }) {
             <span className="summary-label">Estimated Equity</span>
             <span className="summary-value">{formatCurrency(equity)}</span>
           </div>
+          {activeLoans.length === 1 && (
+            <div className="summary-card">
+              <span className="summary-label">Interest Rate</span>
+              <span className="summary-value">{activeLoan.interestRate}%</span>
+            </div>
+          )}
           {activeLoan && (
-            <>
-              <div className="summary-card">
-                <span className="summary-label">Interest Rate</span>
-                <span className="summary-value">{activeLoan.interestRate}%</span>
-              </div>
-              <div className="summary-card">
-                <span className="summary-label">Monthly Payment</span>
-                <span className="summary-value">{formatCurrency(activeLoan.monthlyPI)}</span>
-              </div>
-            </>
+            <div className="summary-card">
+              <span className="summary-label">Monthly Payment</span>
+              <span className="summary-value">{formatCurrency(activeLoans.reduce((sum, l) => sum + (l.monthlyPI || 0), 0))}</span>
+            </div>
           )}
           {ltv > 0 && (
             <div className="summary-card">
@@ -1097,6 +1040,14 @@ export default function Mortgage({ data, finance }) {
               <input ref={jsonRef} type="file" accept=".json" onChange={handleImportJson} style={{ display: 'none' }} />
               {hasData && <button className="btn-danger" onClick={() => setShowClearConfirm(true)}>Clear All Mortgage Data</button>}
             </div>
+            {jsonError && <p className="error-text mt-12">{jsonError}</p>}
+            {pendingJson && (
+              <div className="reset-confirm">
+                <p>Replace all properties, loans and payments here with the file&apos;s {pendingJson.loans.length} loan{pendingJson.loans.length !== 1 && 's'} and {pendingJson.payments.length} payment{pendingJson.payments.length !== 1 && 's'}?</p>
+                <button className="btn-danger" onClick={() => { finance.importMortgageData(pendingJson); setPendingJson(null); }}>Yes, Replace</button>
+                <button className="btn-secondary" onClick={() => setPendingJson(null)}>Cancel</button>
+              </div>
+            )}
             {showClearConfirm && (
               <div className="reset-confirm">
                 <p>Are you sure? This will delete all properties, loans, and payments.</p>
@@ -1109,7 +1060,7 @@ export default function Mortgage({ data, finance }) {
       )}
 
       <Modal isOpen={modal?.type === 'loan'} onClose={() => setModal(null)} title={modal?.editing ? 'Edit Loan' : 'Add Loan'}>
-        <LoanForm loan={modal?.editing} onSave={handleSaveLoan} onDelete={modal?.editing ? handleDeleteLoan : null} properties={properties} />
+        <LoanForm loan={modal?.editing} loans={loans} onSave={handleSaveLoan} onDelete={modal?.editing ? handleDeleteLoan : null} properties={properties} />
       </Modal>
       <Modal isOpen={modal?.type === 'property'} onClose={() => setModal(null)} title={modal?.editing ? 'Edit Property' : 'Add Property'}>
         <PropertyForm property={modal?.editing} onSave={handleSaveProperty} onDelete={modal?.editing ? handleDeleteProperty : null} />

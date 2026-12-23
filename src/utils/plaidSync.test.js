@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  applySyncResult, buildPlaidItem, defaultTargets, plaidSourceOptions, removePlaidItem, setPlaidItemError,
+  applySyncResult, buildPlaidItem, defaultTargets, plaidSourceOptions, previousSources, removePlaidItem, setPlaidItemError,
 } from './plaidSync';
 import { recategorizeStored } from './categorizer';
 import { mapPlaidCategory } from '../constants/plaidCategories';
@@ -364,5 +364,39 @@ describe('card payments received through Bank Sync', () => {
       ['pay', 'credit', 'transfers'],
       ['buy', 'debit', 'shopping'],
     ]);
+  });
+});
+
+describe('connecting a disconnected bank again', () => {
+  const rows = [ptx('p1', { amount: 80 }), ptx('p2', { amount: -1000, name: 'PAY' })];
+  const balance = [{ ...checking, balance: 500 }];
+  const first = applySyncResult(dataWith(item(own)), 'item_1', result({ added: rows, accounts: balance }), OPTS);
+  const gone = removePlaidItem(first, 'item_1');
+  // The same account under new IDs
+  const again = { ...checking, id: 'new_chk' };
+  const connect = (data) => {
+    const targets = defaultTargets([again], { institutionName: 'Test Bank', env: 'production', previous: previousSources(data) });
+    const built = buildPlaidItem({ itemId: 'item_2', institutionName: 'Test Bank', env: 'production' }, [again], targets, data.transactions);
+    return { ...data, plaid: { items: [built] } };
+  };
+  const newRows = rows.map((r) => ({ ...r, id: `new_${r.id}`, accountId: 'new_chk' }));
+
+  it('continues its account and takes over its transactions instead of adding them twice', () => {
+    expect(previousSources(first)).toEqual([]);
+    const data = connect(gone);
+    expect(data.plaid.items[0].accounts[0].target).toBe('plaid_acc_chk');
+    const synced = applySyncResult(data, 'item_2', result({ added: [...newRows, ptx('new_p3', { accountId: 'new_chk', amount: 80 })], accounts: [{ ...again, balance: 420 }] }), { ...OPTS, ids: { tx: 'tx_2', acct: 'acct_2', snap: 'snap_2' } });
+    expect(synced.transactions).toHaveLength(3); // the third is a second purchase of the same amount
+    expect(synced.netWorth.accounts).toHaveLength(1);
+    expect(synced.plaid.items[0].lastSummary).toMatchObject({ added: 1, skipped: 2, updated: 0 });
+
+    // Later changes and removals reach the rows that were taken over
+    const later = applySyncResult(synced, 'item_2', result({ fromCursor: 'cursor-1', nextCursor: 'c2', modified: [{ ...newRows[0], amount: 85 }], removed: ['new_p2'] }), OPTS);
+    expect(later.transactions.map((t) => t.amount).sort()).toEqual([80, 85]);
+  });
+
+  it('leaves the rows of banks that are still connected alone', () => {
+    const data = { ...first, plaid: { items: [...first.plaid.items, ...connect(gone).plaid.items] } };
+    expect(applySyncResult(data, 'item_2', result({ added: newRows }), { ...OPTS, ids: { tx: 'tx_2', acct: 'a2', snap: 's2' } }).transactions).toHaveLength(4);
   });
 });

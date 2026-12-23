@@ -161,8 +161,8 @@ export default function NetWorth({ data, finance }) {
       // Auto-match to existing accounts: by linked bank profile first, then name
       for (const r of results) {
         if (!r.parsed) continue;
-        // Match by linked bank profile (e.g. 'usbank_checking')
-        const profileMatch = r.bank ? nw.accounts.find((a) => a.linkedBankProfile === `${r.bank}_checking` || a.linkedBankProfile === `${r.bank}_credit`) : null;
+        // Match by linked bank profile ('usbank_checking'), which is the checking account's only
+        const profileMatch = r.accountType === 'checking' ? nw.accounts.find((a) => a.linkedBankProfile === `${r.bank}_checking`) : null;
         // Match by exact name
         const nameMatch = nw.accounts.find((a) => a.name === r.accountName);
         // Match by partial name (e.g. "US Bank Checking" matches "US Bank Checking 1234")
@@ -184,7 +184,7 @@ export default function NetWorth({ data, finance }) {
     for (const r of pdfResults.filter((res) => res.parsed)) {
       let accountId = r.matchedAccountId || createdByName[r.accountName];
       if (!accountId) {
-        const linkedBankProfile = r.bank === 'usbank' ? 'usbank_checking' : null;
+        const linkedBankProfile = r.bank === 'usbank' && r.accountType === 'checking' ? 'usbank_checking' : null;
         accountId = finance.addAccount({ name: r.accountName, type: 'asset', category: 'bank', linkedBankProfile });
         createdByName[r.accountName] = accountId;
       }
@@ -297,7 +297,7 @@ export default function NetWorth({ data, finance }) {
                       <td>{r.snapshot?.date || '-'}</td>
                       <td>
                         {!r.parsed && <span className="badge-error">{r.error || 'Parse Error'}</span>}
-                        {r.parsed && r.matchedAccountId && <span className="badge-active">Existing</span>}
+                        {r.parsed && r.matchedAccountId && <span className="badge-active">Into {nw.accounts.find((a) => a.id === r.matchedAccountId)?.name}</span>}
                         {r.parsed && !r.matchedAccountId && <span className="tx-badge">New Account</span>}
                       </td>
                     </tr>

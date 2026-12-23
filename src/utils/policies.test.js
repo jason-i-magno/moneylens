@@ -160,3 +160,14 @@ describe('facts for Claude and plain messages', () => {
     expect(quote.message).not.toContain('[Account number]');
   });
 });
+
+describe('manual subscriptions next to detected bills', () => {
+  it('are left out only when a bill is from the same merchant, not when a word merely contains the name', () => {
+    const data = {
+      transactions: monthly('HEALTHCARE PLUS', '2026-05', 6, () => 90),
+      subscriptions: [{ id: 's1', name: 'Car Registration', amount: 300, frequency: 'yearly' }, { id: 's2', name: 'Healthcare', amount: 90, frequency: 'monthly' }],
+    };
+    expect(recurringCosts(data, TODAY).bills.map((b) => b.name)).toEqual(expect.arrayContaining(['Car Registration']));
+    expect(recurringCosts(data, TODAY).bills.map((b) => b.name)).not.toContain('Healthcare');
+  });
+});

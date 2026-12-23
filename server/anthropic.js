@@ -37,6 +37,7 @@ export async function asApiError(err) {
 // retries on a fallback model inside the same request. Returns the parsed object, or throws REFUSED / UNREADABLE
 // with `fallbackHint`.
 export async function parseWithClaude(client, { system, content, format, fallbackHint, effort = 'low' }) {
+  const unreadable = () => new ApiError('UNREADABLE', `Claude's answer couldn't be read. ${fallbackHint}`, 422);
   const response = await client.beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
@@ -45,8 +46,12 @@ export async function parseWithClaude(client, { system, content, format, fallbac
     output_config: { effort, format },
     system,
     messages: [{ role: 'user', content }],
+  }).catch(async (err) => {
+    // The SDK's own error (not the API's) is an answer that isn't the JSON asked for, e.g. cut off
+    const { default: Anthropic } = await import('@anthropic-ai/sdk');
+    throw err instanceof Anthropic.AnthropicError && !(err instanceof Anthropic.APIError) ? unreadable() : err;
   });
   if (response.stop_reason === 'refusal') throw new ApiError('REFUSED', `Claude declined. ${fallbackHint}`, 422);
-  if (!response.parsed_output) throw new ApiError('UNREADABLE', `Claude's answer couldn't be read. ${fallbackHint}`, 422);
+  if (!response.parsed_output) throw unreadable();
   return { ...response.parsed_output, model: response.model };
 }

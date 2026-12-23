@@ -48,11 +48,12 @@ function BillForm({ bill, onSave, onCancel }) {
     category: bill?.category || 'utilities',
     keywords: (bill?.keywords || []).join(', '),
     varies: bill?.varies ?? false,
-    since: bill?.since || currentMonth(),
+    since: bill ? bill.since || '' : currentMonth(), // a saved bill without a start keeps none
   });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const day = Number(form.day);
-  const valid = form.name.trim() && Number(form.amount) > 0 && Number.isInteger(day) && day >= 1 && day <= 31;
+  const valid = form.name.trim() && Number(form.amount) > 0 && Number.isInteger(day) && day >= 1 && day <= 31
+    && (!form.since || MONTH.test(form.since)); // some browsers show a month field as plain text
   const save = () => onSave({
     name: form.name.trim(),
     amount: Math.round(Number(form.amount) * 100) / 100,
@@ -74,7 +75,7 @@ function BillForm({ bill, onSave, onCancel }) {
             {SPENDING_CATEGORIES.filter((c) => c.id !== 'transfers').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
-        <div className="form-group"><label>Starting</label><input type="month" value={form.since} onChange={set('since')} /></div>
+        <div className="form-group"><label>Starting (YYYY-MM)</label><input type="month" placeholder="2026-01" value={form.since} onChange={set('since')} /></div>
         <div className="form-group">
           <label>Shows in your bank as (optional)</label>
           <input value={form.keywords} onChange={set('keywords')} placeholder="words from the charge, comma-separated" />

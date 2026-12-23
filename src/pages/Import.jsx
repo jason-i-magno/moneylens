@@ -15,17 +15,26 @@ const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace
 
 function buildPreview(entries, keywords, existingTransactions) {
   let index = 0;
-  const rows = entries.flatMap((entry) =>
+  const rows = entries.flatMap((entry, fileIndex) =>
     transformRows(entry.rawData.data, entry.mapping).map((tx) => ({
       ...tx,
       index: index++,
       sourceFile: entry.fileName,
+      fileIndex,
       profileId: entry.profileId,
     }))
   );
   const categorized = categorizeBatch(rows, keywords);
   // Suspected duplicates start out skipped; the user can include them per row or all at once
   return findDuplicates(categorized, existingTransactions).map((tx) => ({ ...tx, skip: tx.isDuplicate }));
+}
+
+// The columns a profile needs that the file doesn't have (another bank's file, or an export whose layout changed)
+function missingColumns(mapping, rawData) {
+  if (!mapping) return [];
+  const amounts = mapping.amountFormat === 'two_columns' ? [mapping.debitColumn, mapping.creditColumn] : [mapping.amountColumn];
+  const fields = rawData.meta.fields || [];
+  return [mapping.dateColumn, mapping.descriptionColumn, ...amounts].filter((c) => c && !fields.includes(c));
 }
 
 export default function Import({ data, finance }) {
@@ -211,6 +220,12 @@ export default function Import({ data, finance }) {
                       ))}
                     </select>
                   </div>
+                  {missingColumns(entry.mapping, entry.rawData).length > 0 && (
+                    <p className="warn-text">
+                      This file has no column named {missingColumns(entry.mapping, entry.rawData).join(' or ')}, so its rows
+                      can&apos;t be read with this profile. Choose another one, or New Bank to map the columns yourself.
+                    </p>
+                  )}
                 </div>
               ))}
               <button className="btn-primary" onClick={handleContinue}>

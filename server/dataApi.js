@@ -23,11 +23,12 @@ export const KEEP_DAYS = 60;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 
 // Shown in the version list; counted here so listing versions doesn't unpack each one
-function summarize(data, note) {
+function summarize(data, note, savedBy) {
   return {
     transactions: data.transactions.length,
     accounts: data.netWorth?.accounts?.length || 0,
     ...(note && { note }),
+    ...(savedBy && { savedBy }),
   };
 }
 
@@ -53,6 +54,7 @@ export async function openDataStore(file, { now = () => new Date() } = {}) {
   const latest = db.prepare('SELECT rev, saved_at AS savedAt, data FROM versions ORDER BY rev DESC LIMIT 1');
   const byRev = db.prepare('SELECT rev, saved_at AS savedAt, data FROM versions WHERE rev = ?');
   const insert = db.prepare('INSERT INTO versions (rev, saved_at, summary, data) VALUES (?, ?, ?, ?)');
+  const summariesSince = db.prepare('SELECT summary FROM versions WHERE rev > ?');
   const list = db.prepare('SELECT rev, saved_at AS savedAt, summary FROM versions ORDER BY rev DESC');
   // saved_at is UTC, so "a day" here is a UTC day
   const prune = db.prepare(`DELETE FROM versions
@@ -60,6 +62,13 @@ export async function openDataStore(file, { now = () => new Date() } = {}) {
       AND rev NOT IN (SELECT MAX(rev) FROM versions GROUP BY substr(saved_at, 1, 10) ORDER BY 1 DESC LIMIT ?)`);
 
   const currentRev = () => latestRev.get().rev;
+  // Whether every version after baseRev came from this same window, whose answers were lost on the way back:
+  // what it sends now was made on top of them
+  const allBy = (savedBy, baseRev, rev) => {
+    if (!savedBy || baseRev > rev) return false;
+    const since = summariesSince.all(baseRev);
+    return since.length === rev - baseRev && since.every(({ summary }) => JSON.parse(summary).savedBy === savedBy);
+  };
   const unpack = (row) => ({ rev: row.rev, savedAt: row.savedAt, json: gunzipSync(row.data).toString('utf8') });
 
   return {
@@ -73,14 +82,14 @@ export async function openDataStore(file, { now = () => new Date() } = {}) {
 
     // Only on top of the version the browser last loaded or saved (baseRev), so a window with
     // stale data can't overwrite what another window saved since; 0 = the database is empty
-    save(baseRev, data, note) {
+    save(baseRev, data, note, savedBy) {
       if (!isAppData(data)) throw new ApiError('BAD_REQUEST', "That isn't MoneyLens data.");
       db.exec('BEGIN IMMEDIATE');
       try {
         const rev = currentRev();
-        if (baseRev !== rev) throw new ApiError('CONFLICT', 'The data was changed in another window.', 409);
+        if (baseRev !== rev && !allBy(savedBy, baseRev, rev)) throw new ApiError('CONFLICT', 'The data was changed in another window.', 409);
         const savedAt = now().toISOString();
-        insert.run(rev + 1, savedAt, JSON.stringify(summarize(data, note)), gzipSync(JSON.stringify(data)));
+        insert.run(rev + 1, savedAt, JSON.stringify(summarize(data, note, savedBy)), gzipSync(JSON.stringify(data)));
         prune.run(KEEP_LATEST, KEEP_DAYS);
         db.exec('COMMIT');
         return { rev: rev + 1, savedAt };
@@ -91,7 +100,10 @@ export async function openDataStore(file, { now = () => new Date() } = {}) {
     },
 
     versions() {
-      return list.all().map(({ rev, savedAt, summary }) => ({ rev, savedAt, ...JSON.parse(summary) }));
+      return list.all().map(({ rev, savedAt, summary }) => {
+        const { transactions, accounts, note } = JSON.parse(summary);
+        return { rev, savedAt, transactions, accounts, ...(note && { note }) };
+      });
     },
 
     close: () => db.close(),
@@ -118,9 +130,9 @@ export function createDataHandler({ store, openError, allowedHosts = [] }) {
       sendJsonText(req, res, 200, `{"rev":${version.rev},"savedAt":${JSON.stringify(version.savedAt)},"data":${version.json}}`);
     },
 
-    save(req, res, { baseRev, data, note }) {
+    save(req, res, { baseRev, data, note, savedBy }) {
       if (!Number.isInteger(baseRev)) throw new ApiError('BAD_REQUEST', 'baseRev is required.');
-      sendJson(req, res, 200, store.save(baseRev, data, cleanNote(note)));
+      sendJson(req, res, 200, store.save(baseRev, data, cleanNote(note), cleanNote(savedBy)));
     },
 
     versions(req, res) {

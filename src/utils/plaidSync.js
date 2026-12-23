@@ -31,7 +31,8 @@ const SYNCED_BY_DEFAULT = new Set(['depository', 'credit']);
 
 // Default "Sync into" choice per account of a newly connected bank.
 // Sandbox data is fake, so it always gets its own sources and never joins a real bank's history.
-export function defaultTargets(accounts, { institutionName, env, takenTargets = new Set() }) {
+// `previous` (previousSources): an account of the same name from an earlier connection is continued.
+export function defaultTargets(accounts, { institutionName, env, takenTargets = new Set(), previous = [] }) {
   const targets = {};
   for (const acct of accounts) {
     targets[acct.id] = SYNCED_BY_DEFAULT.has(acct.type) ? plaidSourceId(acct.id) : null;
@@ -43,7 +44,20 @@ export function defaultTargets(accounts, { institutionName, env, takenTargets = 
     const matches = accounts.filter((a) => a.type === p.accountType && (!p.subtype || a.subtype === p.subtype));
     if (matches.length === 1) targets[matches[0].id] = p.profileId; // two candidates: let the user pick
   }
+  for (const acct of accounts) {
+    const before = previous.filter((s) => s.name === plaidAccountLabel(institutionName, acct));
+    if (targets[acct.id] && before.length === 1) targets[acct.id] = before[0].target;
+  }
   return targets;
+}
+
+// Bank Sync sources left by disconnected banks: Net Worth accounts that no connection syncs into any more, as
+// [{ target, name }]. Connecting the bank again gives its accounts new Plaid IDs, so these have to be picked up by name.
+export function previousSources(data) {
+  const live = new Set(data.plaid.items.flatMap((i) => i.accounts.map((a) => a.target)));
+  return data.netWorth.accounts
+    .filter((a) => isPlaidSource(a.linkedBankProfile) && !live.has(a.linkedBankProfile))
+    .map((a) => ({ target: a.linkedBankProfile, name: a.name }));
 }
 
 // Latest date already imported (by CSV) into a source; Bank Sync adds what comes after it
@@ -183,6 +197,17 @@ export function applySyncResult(data, itemId, result, { ids, now, today }) {
     }
   }
 
+  // Rows an earlier connection to the same bank synced before it was disconnected. Plaid's IDs are new after connecting
+  // again, so its rows are matched one-for-one by day, type and amount (the same name first) and take the new IDs.
+  const connected = new Set(data.plaid.items.flatMap((i) => i.accounts.map((a) => a.id)));
+  const leftBehind = new Map(); // key → transaction indexes
+  transactions.forEach((tx, i) => {
+    if (tx.source !== 'plaid' || connected.has(tx.plaidAccountId)) return;
+    const key = sameDayKey(tx.importedFrom, tx.date, tx.type, tx.amount);
+    leftBehind.set(key, [...(leftBehind.get(key) || []), i]);
+  });
+  let relinked = 0;
+
   const updates = new Map(); // transaction index → changed fields (the user's category is kept)
   const fresh = new Map(); // plaid transaction id → { ptx, acct, fields }
   for (const ptx of [...result.added, ...result.modified]) {
@@ -192,11 +217,20 @@ export function applySyncResult(data, itemId, result, { ids, now, today }) {
 
     const existing = indexByPlaidId.get(ptx.id);
     if (existing !== undefined) {
-      updates.set(existing, fields);
+      updates.set(existing, { ...updates.get(existing), ...fields });
       continue;
     }
     if (fresh.has(ptx.id)) {
       fresh.set(ptx.id, { ...fresh.get(ptx.id), fields });
+      continue;
+    }
+    const before = leftBehind.get(sameDayKey(acct.target, fields.date, fields.type, fields.amount));
+    if (before?.length) {
+      const [index] = before.splice(Math.max(0, before.findIndex((i) => transactions[i].name === fields.name)), 1);
+      updates.set(index, { plaidTransactionId: ptx.id, plaidAccountId: ptx.accountId });
+      indexByPlaidId.set(ptx.id, index);
+      relinked++;
+      summary.skipped++;
       continue;
     }
     const first = csvFirst.get(acct.id);
@@ -217,7 +251,7 @@ export function applySyncResult(data, itemId, result, { ids, now, today }) {
   }
 
   transactions = transactions.map((tx, i) => (updates.has(i) ? { ...tx, ...updates.get(i) } : tx));
-  summary.updated = updates.size;
+  summary.updated = updates.size - relinked;
 
   const keywords = getEffectiveKeywords(data.categoryKeywords, data.removedKeywords);
   const freshList = [...fresh.values()];
@@ -305,7 +339,7 @@ export function removePlaidItem(data, itemId, { deleteSyncedData = false } = {})
 
   return {
     ...data,
-    transactions: data.transactions.filter((tx) => !(tx.source === 'plaid' && plaidAccountIds.has(tx.plaidAccountId))),
+    transactions: data.transactions.filter((tx) => !(tx.source === 'plaid' && (plaidAccountIds.has(tx.plaidAccountId) || ownSources.has(tx.importedFrom)))),
     netWorth: {
       ...data.netWorth,
       accounts: data.netWorth.accounts.filter((a) => !droppedAccounts.has(a.id)),

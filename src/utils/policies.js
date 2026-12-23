@@ -3,7 +3,7 @@
 // reviews the coverage and drafts messages from (server/policiesApi.js).
 import { roundCents } from './transactions';
 import { addMonths, daysBetween, daysInMonth, formatMonth } from './dates';
-import { chargesByMerchant, detectBills, detectSparseBills, dueBills, merchantKey, withoutPaymentsTo } from './review';
+import { chargesByMerchant, coversSubscription, detectBills, detectSparseBills, dueBills, merchantKey, otherCharges } from './review';
 import { buildBalanceTimeline, buildNetWorthHistory } from './netWorth';
 import { getMonthlyAmount } from './subscriptions';
 import { CATEGORY_MAP, formatCurrency } from '../constants/categories';
@@ -59,7 +59,7 @@ export function recurringCosts(data, today) {
   const month = today.slice(0, 7);
   const last = addMonths(month, -1);
   const transactions = data.transactions || [];
-  const others = withoutPaymentsTo(transactions, dueBills(data.mortgages, data.bills));
+  const others = otherCharges(transactions, dueBills(data.mortgages, data.bills), data.mortgages);
 
   const found = new Map(); // merchant key → every how many months
   for (let i = 0; i < 12; i++) for (const b of detectBills(others, addMonths(last, -i))) if (!found.has(b.key)) found.set(b.key, 1);
@@ -123,9 +123,8 @@ export function recurringCosts(data, today) {
 
   // Manual subscriptions that no charge found above covers (same first word as a bill's merchant)
   for (const sub of data.subscriptions || []) {
-    const word = merchantKey(sub.name).split(' ')[0];
     const amount = Number(sub.amount);
-    if (!(amount > 0) || (word && bills.some((b) => !b.manual && b.key.includes(word)))) continue;
+    if (!(amount > 0) || bills.some((b) => !b.manual && coversSubscription(b.key, sub))) continue;
     bills.push({
       key: `sub:${sub.id}`, name: sub.name, category: sub.category || 'subscriptions', every: 1, fixed: true, amount,
       frequency: sub.frequency, perYear: roundCents(getMonthlyAmount(amount, sub.frequency) * 12), manual: true, subscription: true,

@@ -391,3 +391,12 @@ describe('property value in the history', () => {
     expect(value({ purchaseDate: '2024-04-01', purchasePrice: 300000, estimatedValue: 280000 })).toEqual({ '2024-04-01': 280000 });
   });
 });
+
+describe('a paid-off loan without a payoff date', () => {
+  it('ends at its last payment instead of being owed forever', () => {
+    const loans = [{ id: 'l1', status: 'paid_off', loanAmount: 1000, startDate: '2024-01-01', interestRate: 0, monthlyPI: 100 }];
+    const payments = [{ loanId: 'l1', date: '2024-02-01', forMonth: '2024-02', principal: 100, interest: 0, balanceAfter: 900 }];
+    const history = buildNetWorthHistory([], {}, { properties: [], loans, payments });
+    expect(history.map((r) => [r.date, r.liabilities])).toEqual([['2024-01-01', 1000], ['2024-02-01', 0]]);
+  });
+});

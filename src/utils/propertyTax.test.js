@@ -154,3 +154,21 @@ describe('the protest', () => {
     expect(letter).toContain('I ask that the actual value be set at $520,000.');
   });
 });
+
+describe('exports with awkward columns', () => {
+  const HEAD = 'Address,Sale Date,';
+  it("takes the home's size and the sale's price, not the lot's size or a price per square foot", () => {
+    const [lot] = parseCompsCsv(`${HEAD}Sale Price,Lot Sq Ft,Living Area\n1 Test St,3/14/2025,"$500,000",8000,2000`).comps;
+    expect(lot).toMatchObject({ price: 500000, sqft: 2000 });
+    const [per] = parseCompsCsv(`${HEAD}Sale Price per SqFt,Sale Price,Sq Ft\n1 Test St,3/14/2025,250,500000,2000`).comps;
+    expect(per).toMatchObject({ price: 500000, sqft: 2000 });
+  });
+
+  it('reads headers with spaces around them and the other ways dates are written', () => {
+    for (const date of ['3/14/2025 12:00:00 AM', '3/14/2025 0:00', '14-Mar-2025', '2025/03/14', '3-14-2025', '3/14/25']) {
+      const { comps } = parseCompsCsv(`Address , Sale Date ,Sale Price ,Sq Ft\n1 Test St,${date},500000,2000`);
+      expect(comps.map((c) => c.saleDate), date).toEqual(['2025-03-14']);
+    }
+    expect(parseCompsCsv(`${HEAD}Sale Price\n1 Test St,13/45/2025,500000`)).toMatchObject({ comps: [], skipped: 1 });
+  });
+});

@@ -240,6 +240,23 @@ describe('paychecks', () => {
     expect(scheduledPaydays(twice, '2027-05').map((p) => p.date)).toEqual(['2027-05-14', '2027-05-28']);
   });
 
+  it('finds pay on the 1st and 15th, paid early or not', () => {
+    const paid = ['2026-09-01', '2026-09-15', '2026-10-01', '2026-10-15', '2026-10-30', '2026-11-13', '2026-12-01', '2026-12-15'].map((d) => deposit(d, 3000));
+    const schedule = detectPaySchedule(paid, '2026-12-23');
+    expect(schedule).toMatchObject({ kind: 'semimonthly', days: [1, 15] });
+    expect(scheduledPaydays(schedule, '2027-02').map((p) => p.date)).toEqual(['2027-02-12', '2027-02-01'].sort());
+    expect(detectPaySchedule(paid.slice(0, 4), '2026-10-20')).toMatchObject({ kind: 'semimonthly', days: [1, 15] });
+  });
+
+  it('puts a payday that moves back over a month end in the month it is paid', () => {
+    const paid = ['2026-11-06', '2026-11-20', '2026-12-04', '2026-12-18'].map((d) => deposit(d, 2000));
+    const schedule = detectPaySchedule(paid, '2026-12-23');
+    expect(schedule).toMatchObject({ kind: 'biweekly' });
+    expect(scheduledPaydays(schedule, '2026-12').at(-1)).toEqual({ date: '2026-12-31', usual: '2027-01-01' });
+    expect(scheduledPaydays(schedule, '2027-01').map((p) => p.date)).toEqual(['2027-01-15', '2027-01-29']);
+    expect(paychecksForMonth(paid, '2026-12', '2026-12-23').at(-1)).toMatchObject({ date: '2026-12-31', status: 'expected' });
+  });
+
   it('needs at least 3 recent paydays', () => {
     expect(detectPaySchedule([deposit('2026-11-04', 1900), deposit('2026-11-11', 1900)], '2026-11-22')).toBeNull();
     expect(paychecksForMonth([], '2026-11', '2026-11-22')).toEqual([]);
@@ -324,5 +341,14 @@ describe('a bill you set up', () => {
       ['2026-11-17', 'Water payment', 126.4, 'charged', '2026-11-20'],
       ['2026-11-20', 'Water', 130, 'paid', '2026-11-17'],
     ]);
+  });
+});
+
+describe('a refinanced mortgage', () => {
+  it("doesn't come back as a guessed bill from its old payments", () => {
+    const paid = HISTORY.map((m) => debit(`${m}-01`, 1500, 'OLD SERVICER PMT', 'housing'));
+    const mortgages = { properties: [], payments: [], loans: [{ id: 'l1', label: 'Old', status: 'paid_off', monthlyPI: 1500, startDate: '2020-01-01', paymentKeywords: ['old servicer'] }] };
+    expect(billsForMonth(paid, [], '2026-12', '2026-11-20', [], mortgages)).toEqual([]);
+    expect(billsForMonth(paid, [], '2026-12', '2026-11-20', [], { ...mortgages, loans: [] })).toHaveLength(1);
   });
 });

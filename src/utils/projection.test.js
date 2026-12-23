@@ -1,11 +1,28 @@
 import { describe, it, expect } from 'vitest';
 import {
   PROJECTION_DEFAULTS, RAISE_TAKE_HOME_SHARE, cashFlowBaseline, describeChange, monthlyPaycheckContribution, projectNetWorth, projectionLoans, projectionMilestones,
-  resolveChanges, resolveProjectionSettings,
+  resolveChanges, resolveProjectionSettings, withoutCountedChanges,
 } from './projection';
 
 const still = { years: 2, investReturn: 0, cashReturn: 0, homeGrowth: 0, raise: 0, inflation: 0 };
 const base = { month: '2026-01', accounts: [], loans: [], takeHome: 0, spending: 0, cashCushion: 0 };
+
+describe('changes that already began', () => {
+  const months = ['2025-01', '2025-02', '2025-03', '2025-04'];
+  const amounts = (month, derived = { takeHome: true, spending: true }) => withoutCountedChanges(
+    ['takeHome', 'payRaise', 'income', 'spending', 'oneTime'].map((kind) => ({ kind, month, amount: 100 })), months, derived,
+  ).map((c) => c.amount);
+
+  it('counts only the share the average months lack', () => {
+    expect(amounts('2025-06')).toEqual([100, 100, 100, 100, 100]); // still to come
+    expect(amounts('2025-03')).toEqual([50, 50, 50, 50, 100]); // half the months were before it
+    expect(amounts('2024-06')).toEqual([0, 0, 0, 0, 100]); // in every month already
+  });
+
+  it('leaves changes to a figure the user typed alone', () => {
+    expect(amounts('2024-06', { takeHome: false, spending: true })).toEqual([100, 100, 100, 0, 100]);
+  });
+});
 
 describe('settings', () => {
   it('falls back to the defaults for anything missing or not a number, and keeps years in range', () => {
@@ -30,7 +47,7 @@ describe('cash flow from the data', () => {
   const loan = { status: 'active', paymentKeywords: ['test servicer'], startDate: '2025-06-01', scheduled: 2000 };
 
   it('averages the 12 full months before this one, months with data only, without mortgage payments in spending', () => {
-    expect(cashFlowBaseline(transactions, [loan], '2027-01')).toEqual({ takeHome: 4000, spending: 250, mortgage: 2000, months: 2, estimatedMortgage: false });
+    expect(cashFlowBaseline(transactions, [loan], '2027-01')).toEqual({ takeHome: 4000, spending: 250, mortgage: 2000, months: 2, monthList: expect.any(Array), estimatedMortgage: false });
   });
 
   it("takes an active loan's scheduled payment out of spending when it has no payment keywords", () => {

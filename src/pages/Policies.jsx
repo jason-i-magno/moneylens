@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useUnsavedUploads } from '../hooks/useUnsavedUploads';
 import SummaryCard from '../components/SummaryCard';
 import FileDropZone from '../components/FileDropZone';
 import Modal from '../components/Modal';
@@ -194,13 +195,13 @@ function MessageForm({ target, today, writing }) {
           <div className="form-group"><label>Subject</label><input key={`s:${result.subject}`} defaultValue={result.subject} /></div>
           <div className="form-group">
             <label>Message{result.by ? ' (written by Claude: check every figure)' : ''}</label>
-            <textarea ref={messageRef} key={`m:${result.message.length}:${result.by}`} className="letter-text short message-text" defaultValue={result.message} />
+            <textarea ref={messageRef} key={`m:${result.message}`} className="letter-text short message-text" defaultValue={result.message} />
             <button className="btn-icon" onClick={() => copy('message', messageRef.current?.value || '')}>{copied === 'message' ? 'Copied' : 'Copy'}</button>
           </div>
           {result.phoneScript && (
             <div className="form-group">
               <label>If you call instead</label>
-              <textarea ref={scriptRef} key={`p:${result.phoneScript.length}`} className="letter-text short" defaultValue={result.phoneScript} />
+              <textarea ref={scriptRef} key={`p:${result.phoneScript}`} className="letter-text short" defaultValue={result.phoneScript} />
               <button className="btn-icon" onClick={() => copy('script', scriptRef.current?.value || '')}>{copied === 'script' ? 'Copied' : 'Copy'}</button>
             </div>
           )}
@@ -226,6 +227,7 @@ export default function Policies({ data, addPolicy, updatePolicy, deletePolicy, 
   const [server, setServer] = useState({ state: 'checking' });
   const [pending, setPending] = useState([]);
   const [uploadError, setUploadError] = useState('');
+  const uploads = useUnsavedUploads((fileId) => policiesRequest('delete', { fileId }));
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
   const [messaging, setMessaging] = useState(null);
@@ -272,6 +274,7 @@ export default function Policies({ data, addPolicy, updatePolicy, deletePolicy, 
       setPending((list) => [...list, { key, fileName: file.name, mime: file.type, previewUrl: URL.createObjectURL(file), status: 'uploading', fields: BLANK }]);
       try {
         const { fileId } = await policiesRequest('upload', { name: file.name, mime: file.type, data: await fileToBase64(file) });
+        uploads.uploaded(fileId);
         updatePending(key, { fileId, status: writing ? 'reading' : 'ready' });
         if (!writing) continue;
         try {
@@ -287,11 +290,13 @@ export default function Policies({ data, addPolicy, updatePolicy, deletePolicy, 
   };
 
   const savePending = (item, fields) => {
+    uploads.settled(item.fileId);
     addPolicy({ ...fields, ...(item.fileId && { fileId: item.fileId, fileName: item.fileName, mime: item.mime }), ...(item.readBy && { readBy: item.readBy }) });
     dropPending(item);
   };
 
   const discardPending = (item) => {
+    uploads.settled(item.fileId);
     if (item.fileId) policiesRequest('delete', { fileId: item.fileId }).catch(() => {});
     dropPending(item);
   };
