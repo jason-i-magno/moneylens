@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 
 export default [
-  { ignores: ['dist'] },
+  { ignores: ['dist', 'test-results'] },
   {
     files: ['**/*.{js,jsx}'],
     languageOptions: {
@@ -26,7 +26,12 @@ export default [
     },
   },
   {
-    files: ['**/*.test.js', 'server/**/*.js', 'vite.config.js', 'eslint.config.js'],
+    files: ['**/*.test.js', 'server/**/*.js', 'browser-tests/**/*.js', 'vite.config.js', 'playwright.config.js', 'eslint.config.js'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // Playwright's fixtures call a function named `use`, which isn't React's hook
+    files: ['browser-tests/**/*.js'],
+    rules: { 'react-hooks/rules-of-hooks': 'off' },
   },
 ];

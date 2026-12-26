@@ -20,6 +20,7 @@ Built-in support: CSV profiles for **US Bank checking, American Express, and Dis
 - **PDF parsing:** pdfjs-dist (loaded on demand — only the Mortgage and Net Worth pages import it)
 - **Claude:** `@anthropic-ai/sdk` + `zod`, on the local server only (`server/anthropic.js`, used by the receipts, review, appeal, policies, taxes, vault and pay APIs); browser code never imports them
 - **Tests:** Vitest (unit tests for `src/utils` and `server/`, run with `TZ=Etc/GMT+10` (UTC−10) so UTC-vs-local date bugs show up)
+- **Browser tests:** Playwright in headless Chromium (`browser-tests/`, see [Browser Tests](#browser-tests))
 - **Lint:** ESLint 9 flat config with `react-hooks` and `react-refresh`
 - **Backend:** none, except the local server: the Bank Sync API (`server/plaidApi.js`), the data API (`server/dataApi.js`), the receipts API (`server/receiptsApi.js`), the review API (`server/reviewApi.js`), the appeal API (`server/appealApi.js`), the policies API (`server/policiesApi.js`), the taxes API (`server/taxesApi.js`), the vault API (`server/vaultApi.js`) and the pay API (`server/payApi.js`), Vite plugins that run inside `npm run dev` / `npm run preview`. Everything else is client-side and deploys as a static site (Vercel/Netlify); there Bank Sync just shows setup instructions, the HSA page, policy documents, tax forms, the vault and the review's summary say they need the server, and the data stays in the browser.
 
@@ -29,14 +30,22 @@ Built-in support: CSV profiles for **US Bank checking, American Express, and Dis
 npm install        # Install deps
 npm run dev        # Start dev server (with the Bank Sync and data APIs)
 npm test           # Run unit tests once (npm run test:watch to watch)
+npm run test:browser  # Run the browser tests (once first: npx playwright install --only-shell chromium)
 npm run lint       # ESLint
 npm run build      # Production build
 npm run preview    # Serve the build locally (with the Bank Sync API)
 ```
 
-Run `npm run lint && npm test && npm run build` before calling a change done.
+Run `npm run lint && npm test && npm run build` before calling a change done, and `npm run test:browser` after changing a page, the storage or the server.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same three and `npm audit` on every pull request and on `main`. It uses no secrets and deploys nothing.
+GitHub Actions (`.github/workflows/ci.yml`) runs all four and `npm audit` on every pull request and on `main`. It uses no secrets and deploys nothing.
+
+### Browser Tests
+
+A small set for what unit tests can't see: every page opens without errors (empty, with data, and at phone width without sideways scrolling), CSV import, editing a transaction, budgets, storage (moving to the server, conflicts, retries, restore) and the vault. Money rules belong in the unit tests.
+
+- **Never the real data:** `browser-tests/fixtures.js` gives each test its own server, started in an empty temporary folder without the `PLAID_*`, `MONEYLENS_*` and `ANTHROPIC_*` settings, so it doesn't read `.env.local` and has an empty database and no keys. It serves a separate production build without the private keywords, so tests can run next to the live app.
+- A test also fails when the page throws, logs an error or asks another site for anything. The date is fixed (`NOW`: the last evening of a month, already the next month in UTC); data is invented (`browser-tests/data.js`). A new page goes in `PAGES` in `pages.spec.js`.
 
 ## Design Direction
 
@@ -445,14 +454,16 @@ Always use `makeId(prefix)` from `src/utils/ids.js` (`tx_`, `sub_`, `prop_`, `lo
 ```
 moneylens/
 ├── CLAUDE.md
-├── .github/workflows/ci.yml       # Lint, tests, build and audit on pull requests and main
+├── .github/workflows/ci.yml       # Lint, tests, build, browser tests and audit on pull requests and main
 ├── BACKLOG.md                     # Bugs and improvements: done and to do
 ├── .env.example                   # Template for .env.local (Plaid and Anthropic keys; gitignored)
 ├── eslint.config.js
+├── playwright.config.js           # Browser tests' settings
 ├── index.html
 ├── package.json
 ├── vite.config.js                 # Loads PLAID_*, MONEYLENS_*, ANTHROPIC_* env, mounts the local APIs; also Vitest config (TZ)
 ├── public/favicon.svg
+├── browser-tests/                 # Playwright: fixtures.js (own server and database per test), data.js (made-up data), *.spec.js
 ├── server/
 │   ├── http.js                    # Request checks (host, origin, JSON POST) and JSON/gzip helpers for both APIs
 │   ├── plaidApi.js                # Bank Sync API: Plaid calls, token store, Vite plugin

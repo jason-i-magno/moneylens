@@ -1,4 +1,4 @@
-# Lint, tests, build and a dependency audit, side by side, on every pull request and on main.
+# Lint, tests, build, browser tests and a dependency audit, side by side, on every pull request and on main.
 # Needs no secrets: the tests use made-up data and never call Plaid or Claude.
 name: CI
 
@@ -27,6 +27,7 @@ jobs:
           - { name: Lint, run: npm run lint }
           - { name: Test, run: npm test }
           - { name: Build, run: npm run build }
+          - { name: Browser, run: npx playwright install --with-deps --only-shell chromium && npm run test:browser }
           # Can start failing without a change here, when a new vulnerability is published
           - { name: Audit, run: npm audit }
     steps:
@@ -39,3 +40,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: ${{ matrix.run }}
+      # What the browser showed in a failed test (made-up data): `npx playwright show-trace trace.zip`
+      - if: failure() && matrix.name == 'Browser'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-traces
+          path: test-results
+          retention-days: 7
